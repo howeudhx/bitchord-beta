@@ -1574,4 +1574,12 @@
     <string name="certificate_slow_title">Slowed without a certificate</string>
     <string name="certificate_slow_body">Step %1$d of %2$d. Each confirm adds one; a valid certificate clears it.</string>
     <string name="certificate_hold_message">Preparing…</string>
+
+    <string name="service_terms_eyebrow">BITCHORD</string>
+    <string name="service_terms_title">Terms of service and privacy notice</string>
+    <string name="service_terms_intro">Please read the whole document and accept it to continue.</string>
+    <string name="service_terms_scroll_hint">Scroll to the end to confirm</string>
+    <string name="service_terms_ready">You have reached the end — accept to continue</string>
+    <string name="service_terms_accept">Accept and continue</string>
+    <string name="service_terms_accept_note">Accepting records this version of the document on this device. A rewritten document asks again.</string>
 </resources>

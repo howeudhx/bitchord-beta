@@ -174,6 +174,7 @@ import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.CertificateExpiryGate
+import com.music.bitchord.ui.screens.ServiceTermsGate
 import com.music.bitchord.ui.screens.CertificateFrameTax
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
@@ -510,6 +511,10 @@ class MainActivity : AppCompatActivity() {
                 // Paid by whatever is on screen, and drawn over it: the held
                 // start and the per-frame tax that a missing certificate buys.
                 CertificateFrameTax()
+                // The first thing a new install sees, over everything else:
+                // the terms and privacy notice, accepted before the app is
+                // usable. Versioned, so a rewritten document asks again.
+                ServiceTermsGate()
                 }
             }
         }

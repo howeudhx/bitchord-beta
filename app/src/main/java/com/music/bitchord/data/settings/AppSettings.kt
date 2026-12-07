@@ -508,6 +508,16 @@ object AppSettings {
      */
     val onboardingComplete = MutableStateFlow(false)
 
+    /**
+     * The version of the pre-launch agreement the user accepted, 0 when none.
+     *
+     * Stored as the document's version rather than a boolean so a rewritten
+     * document asks again instead of being accepted on an old read: the gate
+     * compares this against
+     * [com.music.bitchord.ui.screens.ServiceTerms.VERSION] on every launch.
+     */
+    val acceptedServiceTermsVersion = MutableStateFlow(0)
+
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
     val highPerformanceMode = MutableStateFlow(false)
 
@@ -1180,6 +1190,7 @@ object AppSettings {
         reduceAnimationByUser = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         reduceAnimation.value = reduceAnimationByUser || systemAnimationsOff
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+        acceptedServiceTermsVersion.value = prefs.getInt(KEY_SERVICE_TERMS_VERSION, 0)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
@@ -1707,6 +1718,11 @@ object AppSettings {
     fun setOnboardingComplete() {
         onboardingComplete.value = true
         prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).apply()
+    }
+
+    fun acceptServiceTerms(version: Int) {
+        acceptedServiceTermsVersion.value = version
+        prefs.edit().putInt(KEY_SERVICE_TERMS_VERSION, version).apply()
     }
 
     fun setStopOnTaskRemoved(value: Boolean) {
@@ -2673,6 +2689,7 @@ object AppSettings {
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
+    private const val KEY_SERVICE_TERMS_VERSION = "service_terms_version"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"

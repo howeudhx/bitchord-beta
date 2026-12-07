@@ -1661,4 +1661,12 @@
     <string name="certificate_unreachable">เชื่อมต่อ API ใบรับรองไม่ได้</string>
     <string name="certificate_details">ดูรายละเอียด</string>
     <string name="certificate_hide_details">ซ่อนรายละเอียด</string>
+
+    <string name="service_terms_eyebrow">BITCHORD</string>
+    <string name="service_terms_title">ข้อกำหนดการให้บริการและนโยบายความเป็นส่วนตัว</string>
+    <string name="service_terms_intro">โปรดอ่านข้อความทั้งหมดให้ครบ แล้วกดยอมรับเพื่อเข้าใช้งาน</string>
+    <string name="service_terms_scroll_hint">เลื่อนอ่านจนจบเพื่อยืนยัน</string>
+    <string name="service_terms_ready">อ่านครบแล้ว — กดยอมรับเพื่อเข้าใช้งาน</string>
+    <string name="service_terms_accept">ยอมรับและเข้าใช้งาน</string>
+    <string name="service_terms_accept_note">การกดยอมรับจะบันทึกเวอร์ชันของข้อกำหนดฉบับนี้ไว้ในเครื่องนี้ หากข้อกำหนดถูกแก้ไข ระบบจะขอให้ยอมรับใหม่อีกครั้ง</string>
 </resources>

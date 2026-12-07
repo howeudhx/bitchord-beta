@@ -1,0 +1,98 @@
+package com.music.bitchord
+
+import com.music.bitchord.ui.screens.ServiceTerms
+import com.music.bitchord.ui.screens.TermsBlock
+import com.music.bitchord.ui.screens.boldPassages
+import com.music.bitchord.ui.screens.parseTermsDocument
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * The terms document ships as an asset and is parsed at runtime, so nothing
+ * else would notice it drifting: a lost heading marker, a stray `**` or a
+ * duplicated word from a paste would reach the one screen every new person has
+ * to read. This parses the shipped file the way the gate does.
+ */
+class ServiceTermsDocumentTest {
+
+    private companion object {
+        val document: String by lazy {
+            val root = File(".").canonicalFile
+            val file = File(root, "app/src/main/assets/legal/service_terms.md")
+                .takeIf { it.exists() }
+                ?: File(root, "src/main/assets/legal/service_terms.md")
+            file.readText()
+        }
+
+        val blocks: List<TermsBlock> by lazy { parseTermsDocument(document) }
+
+        fun TermsBlock.plain(): String = when (this) {
+            is TermsBlock.Title -> text
+            is TermsBlock.Subtitle -> text
+            is TermsBlock.Heading -> text
+            is TermsBlock.Body -> text
+            is TermsBlock.Facts -> lines.joinToString("\n")
+            is TermsBlock.Caps -> text
+        }
+    }
+
+    @Test
+    fun document_hasItsShape() {
+        assertEquals(1, blocks.filterIsInstance<TermsBlock.Title>().size)
+        // The standfirst plus หมวดที่ ๑ to ๕.
+        assertEquals(6, blocks.filterIsInstance<TermsBlock.Subtitle>().size)
+        assertEquals(5, blocks.filterIsInstance<TermsBlock.Heading>().size)
+        assertEquals(15, blocks.filterIsInstance<TermsBlock.Body>().size)
+
+        val headings = blocks.filterIsInstance<TermsBlock.Subtitle>().map { it.text }
+        listOf("๑", "๒", "๓", "๔", "๕").forEach { numeral ->
+            assertTrue(
+                "missing หมวดที่ $numeral",
+                headings.any { it.startsWith("หมวดที่ $numeral ") },
+            )
+        }
+        val clauses = blocks.filterIsInstance<TermsBlock.Heading>().map { it.text }
+        listOf("๑", "๒", "๓", "๔", "๕").forEach { numeral ->
+            assertTrue("missing ข้อ $numeral", clauses.any { it.startsWith("ข้อ $numeral ") })
+        }
+    }
+
+    @Test
+    fun document_rendersWithoutMarkup() {
+        val rendered = blocks.map { boldPassages(it.plain()).text }
+        rendered.forEach { text ->
+            assertFalse("markup leaked into the screen: $text", text.contains("**"))
+            assertFalse("markup leaked into the screen: $text", text.startsWith("#"))
+            assertFalse("empty block in the document", text.isBlank())
+        }
+    }
+
+    @Test
+    fun document_keepsTheSubstantiveClauses() {
+        // The parts a consent screen must not quietly lose: the no-commercial-
+        // use undertaking, the withdrawal right, and the loss of optimization
+        // once the certificate ends.
+        listOf(
+            "จะมิได้ถูกนำไปใช้เพื่อการแสวงหาผลประโยชน์ในเชิงพาณิชย์",
+            "มีสิทธิโดยสมบูรณ์ในการเพิกถอนความยินยอม",
+            "จะถูกระงับและยุติการบังคับใช้ลงโดยอัตโนมัติในทันที",
+            "ขอสงวนสิทธิ์ในการปฏิเสธความรับผิดชอบทั้งปวงในทุกกรณี",
+        ).forEach { clause -> assertTrue("missing clause: $clause", document.contains(clause)) }
+    }
+
+    @Test
+    fun document_isFreeOfPasteDamage() {
+        listOf("โดยทโดยที่ว่า", "และและ", "ข้ข", "การกการ", "จังหน้า", "อนิมีอนิเมชั้ย", "  ")
+            .forEach { broken -> assertFalse("damaged text in the document: $broken", document.contains(broken)) }
+    }
+
+    @Test
+    fun acceptingRecordsAVersion() {
+        // A boolean consent would survive a rewritten document; the stored
+        // version is what makes the gate ask again.
+        assertTrue(ServiceTerms.VERSION >= 1)
+    }
+}
