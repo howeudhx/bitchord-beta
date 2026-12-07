@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +71,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -233,7 +233,6 @@ internal fun AndroidCanvasArtworkPlayer(
     // Aspect of the clip itself. Zero until the decoder reports it, which is
     // also the signal that there is nothing sensible to crop to yet.
     var clipAspect by remember(canvas) { mutableFloatStateOf(0f) }
-    var bounds by remember { mutableStateOf(IntSize.Zero) }
     var textureView by remember(canvas) { mutableStateOf<TextureView?>(null) }
     // A redraw on the same TextureView can still refer to the failed rendition.
     var lastMediaTimestamp by remember { mutableLongStateOf(0L) }
@@ -620,9 +619,14 @@ internal fun AndroidCanvasArtworkPlayer(
             if (applied.transformDiffers(clipAspect, contentMode, alignPortraitTop, view.width, view.height)) {
                 view.applyContentTransform(clipAspect, contentMode, alignPortraitTop)
             }
+            // The fade is drawn in the texture's own pixel space, which is not
+            // the slot's while [FadingBottomFrame] is holding a surface at its
+            // full size and scaling it down. Reading the view size keeps the
+            // gradient on the picture instead of on the shrinking box.
+            val viewBounds = IntSize(view.width, view.height)
             val masked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val fadeChanged = applied.fadeDiffers(bottomFade, bounds, bottomFadeEndPx)
-                if (fadeChanged) frame.updateBottomFade(bottomFade, bounds, bottomFadeEndPx)
+                val fadeChanged = applied.fadeDiffers(bottomFade, viewBounds, bottomFadeEndPx)
+                if (fadeChanged) frame.updateBottomFade(bottomFade, viewBounds, bottomFadeEndPx)
                 val generation = organicReveal?.generation?.takeIf {
                     organicReveal.allowSpatialMask && nowPlaying && visibility > 0f &&
                         reducedMotion?.value != true && systemMotion?.scaleFactor != 0f
@@ -647,7 +651,7 @@ internal fun AndroidCanvasArtworkPlayer(
             }
             if (nowPlaying) frame.setTextureOpacity(view, opacity) else view.alpha = opacity
         },
-        modifier = modifier.onSizeChanged { bounds = it },
+        modifier = modifier,
     )
 }
 
@@ -918,6 +922,59 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     private var stillFraction = 0f
     private var stillShader: LinearGradient? = null
     private var outgoingEffectApplied = false
+
+    /**
+     * The size the texture is actually laid out at, which is the slot's own size
+     * except while the slot shrinks at the same shape — see [onMeasure].
+     *
+     * A TextureView re-allocates its layer whenever it is laid out at a new size.
+     * The sleeve shrinks for the whole of the collapse into the queue or the
+     * lyrics, so a clip was doing that on every frame of the move — the one thing
+     * it does that its still cover does not, and the reason a video sleeve
+     * stutters where a picture slides. Held at the size the move started from,
+     * the surface is allocated once and the move costs a scale on the view.
+     */
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val slotWidth = measuredWidth
+        val slotHeight = measuredHeight
+        if (slotWidth <= 0 || slotHeight <= 0) return
+        // Only while the slot keeps its shape: the sleeve is a square and stays
+        // one as it shrinks, so scaling the held surface down is the same
+        // picture. The full-bleed banner grows a different rectangle every frame
+        // of its reveal, and holding a surface across a change of shape would
+        // stretch the video, so there it is re-laid out as before.
+        val surfaceAspect = if (surfaceHeight > 0) surfaceWidth.toFloat() / surfaceHeight else 0f
+        val sameShape = surfaceAspect > 0f &&
+            abs(slotWidth.toFloat() / slotHeight - surfaceAspect) <= 0.01f
+        if (!sameShape || slotWidth >= surfaceWidth || slotHeight >= surfaceHeight) {
+            surfaceWidth = slotWidth
+            surfaceHeight = slotHeight
+        }
+        val child = getChildAt(0) ?: return
+        if (child.measuredWidth != surfaceWidth || child.measuredHeight != surfaceHeight) {
+            child.measure(
+                MeasureSpec.makeMeasureSpec(surfaceWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(surfaceHeight, MeasureSpec.EXACTLY),
+            )
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val child = getChildAt(0) ?: return
+        val childWidth = maxOf(child.measuredWidth, width)
+        val childHeight = maxOf(child.measuredHeight, height)
+        child.layout(0, 0, childWidth, childHeight)
+        // Positioned and scaled from the top left, so the picture that is on
+        // screen when the move starts is the picture in the small sleeve.
+        child.pivotX = 0f
+        child.pivotY = 0f
+        child.scaleX = if (childWidth > 0) width.toFloat() / childWidth else 1f
+        child.scaleY = if (childHeight > 0) height.toFloat() / childHeight else 1f
+    }
 
     @RequiresApi(Build.VERSION_CODES.S)
     fun updateBottomFade(fraction: Float, bounds: IntSize, endPx: Float?) {

@@ -260,6 +260,19 @@ private val BANNER_FOOT_DROP = 26.dp
  */
 private const val QUEUE_TRAVEL_MS = 420
 /**
+ * The cover opening and closing — the sleeve shrinking into the lyrics and
+ * coming back out, and the banner taking the sleeve's place.
+ *
+ * About the 420 ms the tween it replaces took, spent as a critically damped
+ * spring: it can be turned around mid-move without restarting from rest, and the
+ * last few pixels settle instead of arriving at the end of a fixed curve. No
+ * bounce: a cover that overshoots its own corner reads as a mistake, not as life.
+ */
+private val COVER_MOVE_SPRING = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+)
+/**
  * How far up the sleeve has to have been dragged for a release to carry on
  * opening the queue rather than falling back, as a share of the sleeve's travel.
  *
@@ -1547,11 +1560,11 @@ fun NowPlayingScreen(
             lyricsControlsOpen = false
         }
     }
-    // How collapsed the sleeve is, whichever surface asked for it — one 420ms
-    // ease for the queue and the lyrics both.
+    // How collapsed the sleeve is, whichever surface asked for it — one move for
+    // the queue and the lyrics both. See [COVER_MOVE_SPRING].
     val animatedCollapse = animateFloatAsState(
         targetValue = if (lyricsOpen || queueOpen) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = COVER_MOVE_SPRING,
         label = "sleeveCollapse",
     )
     // A queue tap/drag already owns a 420ms progress value. Reusing it avoids
@@ -1766,7 +1779,7 @@ fun NowPlayingScreen(
                 !settlingToSquare
         ) 1f else 0f,
         // Keep the ordinary sleeve at the square endpoint after promotion, too.
-        animationSpec = if (settlingToSquare) snap() else tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = if (settlingToSquare) snap() else COVER_MOVE_SPRING,
         label = "heroCanvas",
     )
     val spotifyChromeAlpha by animateFloatAsState(
