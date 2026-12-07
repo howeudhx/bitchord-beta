@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -401,9 +402,16 @@ fun rememberArtworkColors(imageUrl: String?, canvasFrame: ImageBitmap? = null): 
 @Composable
 internal fun rememberArtworkColors(
     imageUrl: String?, canvasFrame: ImageBitmap?, seed: MeshPalette?, clipKey: Any? = imageUrl,
+    /** Painted until this artwork's own colours are read; null falls back to the stock palette. */
+    initial: MeshPalette? = null,
 ): MeshPalette {
     val context = LocalPlatformContext.current
-    var palette by remember(imageUrl, clipKey) { mutableStateOf(seed ?: MeshPalette(FallbackColors)) }
+    // The cache is checked synchronously: a track read earlier in the session has
+    // its colours in hand before the first frame, so reopening the player on it
+    // never shows a colour that is not its own.
+    var palette by remember(imageUrl, clipKey) {
+        mutableStateOf(seed ?: cachedArtworkPalette(imageUrl) ?: initial ?: MeshPalette(FallbackColors))
+    }
 
     LaunchedEffect(imageUrl, clipKey) {
         if (imageUrl == null || seed != null) return@LaunchedEffect
@@ -427,10 +435,39 @@ internal fun rememberArtworkColors(
     return palette
 }
 
+/**
+ * [rememberArtworkColors] for the player's mesh: it opens on the palette the
+ * mesh was already showing and remembers every palette it settles on.
+ */
+@Composable
+internal fun rememberPlayerArtworkColors(
+    imageUrl: String?, canvasFrame: ImageBitmap?, seed: MeshPalette?, clipKey: Any? = imageUrl,
+): MeshPalette {
+    val start = lastPlayerPalette ?: PendingPlayerPalette
+    val palette = rememberArtworkColors(imageUrl, canvasFrame, seed, clipKey, initial = start)
+    SideEffect { if (palette !== start) lastPlayerPalette = palette }
+    return palette
+}
+
 // Keep quantized still palettes ready for ambient handoff, not just their 128px decodes.
 private val artworkPaletteCache = object : LinkedHashMap<String, MeshPalette>(0, 0.75f, true) {
     override fun removeEldestEntry(eldest: Map.Entry<String, MeshPalette>) = size > 8
 }
+
+/**
+ * The palette the player's mesh last painted, kept across opens.
+ *
+ * The backdrop is composed before the new artwork's colours have been read, so
+ * it needs a colour to start from. Starting from [FallbackColors] put the stock
+ * purple and pink on screen — a colour from no album — for the length of the
+ * crossfade, on every open and every skip; on green art it read as the player
+ * flashing magenta before settling. Starting from the colours already on screen
+ * crossfades the last track into the next, which is what the mesh is for.
+ */
+private var lastPlayerPalette: MeshPalette? = null
+
+/** What a player mesh with no colours at all fades up from: flat grey, no hue. */
+private val PendingPlayerPalette = MeshPalette(List(4) { Color(0xFF1A1A1A) })
 
 internal fun cachedArtworkPalette(imageUrl: String?): MeshPalette? = imageUrl?.let(artworkPaletteCache::get)
 
