@@ -198,15 +198,12 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
  * without RenderEffect support — callers should still gate on [isGlassSupported]
  * to fall back to the regular Haze treatment there.
  *
- * Under "reduce dynamic blur" the surface is filled solid instead, which is what
- * that setting promises everywhere else in the app. It is checked here rather
- * than at each call site so there is one answer to it: [MainActivity] also stops
- * recording the backdrop layer when it is on, and a surface that still tried to
- * sample would be sampling a layer nothing is drawing into.
- *
  * Under [AppSettings.glassPerformance] the lens goes and the blur frosts instead,
  * for phones that can't spare the refraction shader. The vibrancy, tint, rim and
- * shadow are the same either way.
+ * shadow are the same either way. "Reduce dynamic blur" deliberately does not
+ * apply here: a surface that opted into liquid glass is the one place the setting
+ * would swap the material itself, and every other surface still drops its
+ * sampling while the switch is on.
  *
  * [shape] is restricted to [CornerBasedShape] because the backdrop's lens effect
  * throws for any other shape type.
@@ -218,11 +215,6 @@ fun Modifier.liquidGlass(
     surfaceTint: Color? = null,
 ): Modifier {
     if (!isGlassSupported()) return this
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    if (reduceDynamicBlur) {
-        return background(MaterialTheme.colorScheme.surface, shape)
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
-    }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current

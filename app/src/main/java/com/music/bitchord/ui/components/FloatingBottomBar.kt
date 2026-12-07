@@ -257,12 +257,13 @@ fun FloatingBottomBar(
             .fillMaxWidth()
             .clip(pillShape)
             .then(
-                if (reduceDynamicBlur) {
-                    Modifier.background(container)
-                } else if (useGlass) {
-                    Modifier.liquidGlass(shape = pillShape)
-                } else {
-                    Modifier.optimizedHazeEffect(
+                when {
+                    // Liquid glass is a material, not a blur substitute: the
+                    // bar keeps it whether or not the app is in its optimized
+                    // mode, and the switch only trims the other surfaces.
+                    useGlass -> Modifier.liquidGlass(shape = pillShape)
+                    reduceDynamicBlur -> Modifier.background(container)
+                    else -> Modifier.optimizedHazeEffect(
                         state = hazeState,
                         style = HazeMaterials.regular(container),
                     )

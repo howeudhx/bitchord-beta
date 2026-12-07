@@ -120,6 +120,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.GlassSpring
 import com.music.bitchord.ui.components.LocalGlassExport
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.isGlassSupported
@@ -778,9 +779,11 @@ private fun SharedTransitionScope.ExpandedTabs(
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
     pill.reduceMotion = reduceAnimation
-    // The lens samples the recorded page, and "reduce dynamic blur" stops that
-    // recording. There the flat pill carries the whole motion on its own.
-    val glassPill = isGlassSupported() && !reduceDynamicBlur
+    // The lens samples the recorded page. "Reduce dynamic blur" stops that
+    // recording for the rest of the app, but a liquid-glass pill with nothing
+    // to refract is not glass — so when the material is switched on it keeps
+    // its lens whatever the switch says.
+    val glassPill = isGlassSupported() && (!reduceDynamicBlur || LocalLiquidGlassEnabled.current)
     val barGlass = rememberLayerBackdrop()
     val tabRow = rememberLayerBackdrop()
 
