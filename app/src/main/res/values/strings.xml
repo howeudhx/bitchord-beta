@@ -1577,9 +1577,12 @@
 
     <string name="service_terms_eyebrow">BITCHORD</string>
     <string name="service_terms_title">Terms of service and privacy notice</string>
-    <string name="service_terms_intro">Please read the whole document and accept it to continue.</string>
-    <string name="service_terms_scroll_hint">Scroll to the end to confirm</string>
-    <string name="service_terms_ready">You have reached the end — accept to continue</string>
+    <string name="service_terms_version">Version %1$s</string>
+    <string name="service_terms_intro">Read every section, then accept to continue. A new app version asks again.</string>
+    <string name="service_terms_contents">Contents</string>
+    <string name="service_terms_section">Section %1$s</string>
+    <string name="service_terms_progress">%1$d%% read</string>
+    <string name="service_terms_ready">You have reached the end</string>
     <string name="service_terms_accept">Accept and continue</string>
-    <string name="service_terms_accept_note">Accepting records this version of the document on this device. A rewritten document asks again.</string>
+    <string name="service_terms_accept_note">Accepting records this document and this app version on this device. A rewritten document or a new app version asks again.</string>
 </resources>

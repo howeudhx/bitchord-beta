@@ -3,6 +3,7 @@ package com.music.bitchord
 import com.music.bitchord.ui.screens.ServiceTerms
 import com.music.bitchord.ui.screens.TermsBlock
 import com.music.bitchord.ui.screens.boldPassages
+import com.music.bitchord.ui.screens.buildTermsPage
 import com.music.bitchord.ui.screens.parseTermsDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,5 +95,28 @@ class ServiceTermsDocumentTest {
         // A boolean consent would survive a rewritten document; the stored
         // version is what makes the gate ask again.
         assertTrue(ServiceTerms.VERSION >= 1)
+    }
+
+    @Test
+    fun document_splitsIntoNumberedSections() {
+        // The gate draws one card per หมวด and an index over them, so the split
+        // has to keep every block and number each card the way the head does.
+        val page = buildTermsPage(blocks)
+
+        assertEquals(listOf("๑", "๒", "๓", "๔", "๕"), page.sections.map { it.numeral })
+        page.sections.forEach { section ->
+            assertTrue(
+                "card ${section.numeral} is headed by something else",
+                section.head.text.startsWith("หมวดที่ ${section.numeral} "),
+            )
+            assertTrue("card ${section.numeral} is empty", section.blocks.isNotEmpty())
+        }
+
+        // The standfirst stays outside the cards: no clause sits in the lead.
+        assertTrue(page.lead.any { it is TermsBlock.Subtitle })
+        assertTrue(page.lead.none { it is TermsBlock.Heading || it is TermsBlock.Body })
+
+        val carried = page.lead.size + page.sections.sumOf { it.blocks.size + 1 }
+        assertEquals("blocks lost in the split", blocks.size, carried)
     }
 }

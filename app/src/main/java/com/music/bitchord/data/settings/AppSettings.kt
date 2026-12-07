@@ -518,6 +518,14 @@ object AppSettings {
      */
     val acceptedServiceTermsVersion = MutableStateFlow(0)
 
+    /**
+     * The app version code that agreement was accepted on, 0 when none.
+     *
+     * Kept beside the document version so every new build asks once more: the
+     * gate opens while this is below [BuildConfig.VERSION_CODE].
+     */
+    val acceptedServiceTermsBuild = MutableStateFlow(0)
+
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
     val highPerformanceMode = MutableStateFlow(false)
 
@@ -1191,6 +1199,7 @@ object AppSettings {
         reduceAnimation.value = reduceAnimationByUser || systemAnimationsOff
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         acceptedServiceTermsVersion.value = prefs.getInt(KEY_SERVICE_TERMS_VERSION, 0)
+        acceptedServiceTermsBuild.value = prefs.getInt(KEY_SERVICE_TERMS_BUILD, 0)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
@@ -1722,7 +1731,11 @@ object AppSettings {
 
     fun acceptServiceTerms(version: Int) {
         acceptedServiceTermsVersion.value = version
-        prefs.edit().putInt(KEY_SERVICE_TERMS_VERSION, version).apply()
+        acceptedServiceTermsBuild.value = BuildConfig.VERSION_CODE
+        prefs.edit()
+            .putInt(KEY_SERVICE_TERMS_VERSION, version)
+            .putInt(KEY_SERVICE_TERMS_BUILD, BuildConfig.VERSION_CODE)
+            .apply()
     }
 
     fun setStopOnTaskRemoved(value: Boolean) {
@@ -2690,6 +2703,7 @@ object AppSettings {
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
     private const val KEY_SERVICE_TERMS_VERSION = "service_terms_version"
+    private const val KEY_SERVICE_TERMS_BUILD = "service_terms_build"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
