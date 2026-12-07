@@ -1622,7 +1622,8 @@
 
     <string name="certificate_confirm_continue">ยืนยันจะใช้ต่อ</string>
     <string name="certificate_missing_title">ไม่มีใบรับรอง</string>
-    <string name="certificate_missing_body">ยังไม่ได้ใส่ ID ใบรับรอง แอปจึงทำงานแบบไม่ปรับแต่ง ใส่ได้ที่ ตั้งค่า › ใบรับรอง และถ้ากดใช้ต่อโดยไม่ใส่ ทุกครั้งแอปจะช้าลงอีกขั้น</string>
+    <string name="certificate_missing_body">ID ใบรับรองที่บันทึกไว้ไม่อยู่ในรายการของผู้ออกแล้ว จึงไม่มีอะไรรับรองให้ ใส่ ID ใหม่ได้ที่ ตั้งค่า › ใบรับรอง และทุกครั้งที่กดยืนยันโดยไม่ใส่ แอปจะช้าลงอีกขั้น</string>
+    <string name="certificate_free_id">ID ฟรีจาก API · %1$s</string>
     <string name="certificate_enter_title">ใส่ใบรับรอง</string>
     <string name="certificate_enter_body">วาง ID ของใบรับรองที่ออกให้คุณ ระบบจะตรวจกับรายการของผู้ออกก่อนบันทึก</string>
     <string name="certificate_enter_label">ID ใบรับรอง</string>

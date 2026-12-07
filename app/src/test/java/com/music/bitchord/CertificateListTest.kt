@@ -121,4 +121,37 @@ class CertificateListTest {
         assertTrue(CertificateStore.parseList("<html>not found</html>").isEmpty())
         assertTrue(CertificateStore.parseList("").isEmpty())
     }
+
+    @Test
+    fun `with no id of its own the app takes the first entry`() {
+        val entries = CertificateStore.parseList(list)
+        val resolved = CertificateStore.resolve(entries, savedId = null)
+        assertEquals(entries.first().id, resolved?.id)
+        assertEquals("KAWNEW:q7Lk2VnRt9XhJc4dYpE0mA", resolved?.id)
+    }
+
+    @Test
+    fun `the first entry is used even when a later one carries an expiry date`() {
+        val entries = CertificateStore.parseList(list)
+        assertNull(CertificateStore.resolve(entries, null)?.expiresAt)
+    }
+
+    @Test
+    fun `an entered id is used instead of the first entry`() {
+        val entries = CertificateStore.parseList(list)
+        val resolved = CertificateStore.resolve(entries, "KAWNEW:mC9yPe5LvA2jUq7XtBn4gw")
+        assertEquals("KAWNEW:mC9yPe5LvA2jUq7XtBn4gw", resolved?.id)
+    }
+
+    @Test
+    fun `an entered id that is not in the list resolves to nothing`() {
+        val entries = CertificateStore.parseList(list)
+        assertNull(CertificateStore.resolve(entries, "KAWNEW:notInTheList"))
+    }
+
+    @Test
+    fun `an empty list resolves to nothing either way`() {
+        assertNull(CertificateStore.resolve(emptyList<CertificateStore.Entry>(), null))
+        assertNull(CertificateStore.resolve(emptyList<CertificateStore.Entry>(), "KAWNEW:abc"))
+    }
 }

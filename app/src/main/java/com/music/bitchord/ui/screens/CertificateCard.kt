@@ -93,6 +93,7 @@ internal fun CertificateGroup() {
     var offline by rememberSaveable { mutableStateOf(false) }
     val suspended by AppSettings.optimizationSuspended.collectAsStateWithLifecycle()
     val penalty by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
+    val hasOwnId by CertificateStore.hasCertificateId.collectAsStateWithLifecycle()
     var entryOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -158,7 +159,16 @@ internal fun CertificateGroup() {
         SettingsRow(
             icon = SfIcons.Key,
             title = stringResource(R.string.certificate_enter_title),
-            subtitle = cert?.id?.takeIf { it.isNotBlank() } ?: stringResource(R.string.certificate_missing_title),
+            subtitle = cert?.let { current ->
+                // Without an ID of the user's own the app runs on the free
+                // list's first entry, and the row says so rather than
+                // pretending the user chose it.
+                if (hasOwnId) {
+                    current.id
+                } else {
+                    stringResource(R.string.certificate_free_id, current.id)
+                }
+            } ?: stringResource(R.string.certificate_missing_title),
             onClick = { entryOpen = true },
             trailing = {
                 Icon(

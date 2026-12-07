@@ -91,7 +91,6 @@ internal fun CertificateExpiryGate() {
     // last run shows the notice straight away instead of after the network.
     remember(context) { CertificateStore.load(context) }
     val certificate by CertificateStore.certificate.collectAsStateWithLifecycle()
-    val hasCertificateId by CertificateStore.hasCertificateId.collectAsStateWithLifecycle()
     val rejected by CertificateStore.rejected.collectAsStateWithLifecycle()
     val termsRequested by CertificateNotice.termsRequested.collectAsStateWithLifecycle()
     var noticeAcknowledged by rememberSaveable { mutableStateOf(CertificateStore.expiryNoticeAcknowledged) }
@@ -111,9 +110,10 @@ internal fun CertificateExpiryGate() {
     }
 
     val expired = certificate?.expired == true
-    // No ID saved, or the saved one is no longer in the API's list: either way
-    // nothing is vouched for, and the notice says so in those words.
-    val missing = !hasCertificateId || (certificate == null && rejected)
+    // The API answered and no longer knows the saved ID: nothing is vouched
+    // for, and the notice says so in those words. A device with no ID of its
+    // own is not missing anything — it runs on the free list's first entry.
+    val missing = certificate == null && rejected
     if ((expired || missing) && !noticeAcknowledged) {
         AlertDialog(
             onDismissRequest = {

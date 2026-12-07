@@ -146,9 +146,9 @@ object CertificateStore {
         _penaltyLevel.value = prefs.getInt(KEY_PENALTY, 0).coerceIn(0, MAX_PENALTY)
         val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() }
         if (id == null) {
-            // No ID on disk: nothing is vouched for, so the optimized paths are
-            // off on entry exactly as they would be for an expired certificate.
-            AppSettings.setOptimizationSuspended(true)
+            // No ID of the user's own: the free service vouches with the first
+            // entry of the list, and that entry is only known after the read.
+            // Nothing is suspended on entry — the API's answer decides.
             return
         }
         _hasCertificateId.value = true
@@ -200,18 +200,11 @@ object CertificateStore {
             val entries = parseList(body)
             if (entries.isEmpty()) return@withContext false
             val id = storedId(context)
-            if (id == null) {
-                _hasCertificateId.value = false
-                _certificate.value = null
-                _rejected.value = false
-                AppSettings.setOptimizationSuspended(true)
-                return@withContext true
-            }
-            _hasCertificateId.value = true
-            val entry = entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            _hasCertificateId.value = id != null
+            val entry = resolve(entries, id)
             if (entry == null) {
-                // The API answered and does not know this ID any more: that is
-                // "no certificate", not "still valid".
+                // The API answered and does not know the saved ID any more:
+                // that is "no certificate", not "still valid".
                 _rejected.value = true
                 _certificate.value = null
                 AppSettings.setOptimizationSuspended(true)
@@ -227,7 +220,9 @@ object CertificateStore {
                 expiresAt = entry.expiresAt,
             )
             _rejected.value = false
-            save(context, fresh)
+            // Only an ID the user entered is persisted; the free default is
+            // resolved again on every read, so a reordered list is followed.
+            if (id != null) save(context, fresh)
             _certificate.value = fresh
             // The certificate alone decides: an expired one ends the optimized
             // paths with no consent step, and a valid one puts them back
@@ -370,6 +365,19 @@ object CertificateStore {
             }
             .getOrNull()
     }
+
+    /**
+     * Which entry this app runs under. With no ID of the user's own it is the
+     * first entry of the list — the free service's default, the same letter on
+     * every device — and with one it is that entry or nothing at all, so a
+     * mistyped ID is never quietly replaced by a free one.
+     */
+    internal fun resolve(entries: List<Entry>, savedId: String?): Entry? =
+        if (savedId == null) {
+            entries.firstOrNull()
+        } else {
+            entries.firstOrNull { it.id.equals(savedId, ignoreCase = true) }
+        }
 
     /** Reads the first entry — the single-object reader the tests pin. */
     internal fun parse(body: String): Snapshot? =

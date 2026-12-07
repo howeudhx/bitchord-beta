@@ -1553,7 +1553,8 @@
 
     <string name="certificate_confirm_continue">Confirm and continue</string>
     <string name="certificate_missing_title">No certificate</string>
-    <string name="certificate_missing_body">No certificate ID has been entered yet, so this build runs unoptimized. Enter one under Settings › Certificate. Continuing without one adds a step of slowdown every time.</string>
+    <string name="certificate_missing_body">The certificate ID saved on this device is not on the issuer list any more, so nothing is vouched for. Enter a new ID under Settings › Certificate. Every confirm without one makes the app a step slower.</string>
+    <string name="certificate_free_id">Free ID · %1$s</string>
     <string name="certificate_enter_title">Enter certificate</string>
     <string name="certificate_enter_body">Paste the ID this certificate was issued under. It is checked against the issuer list before it is saved.</string>
     <string name="certificate_enter_label">Certificate ID</string>
