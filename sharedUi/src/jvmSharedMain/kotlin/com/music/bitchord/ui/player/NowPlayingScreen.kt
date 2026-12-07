@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Spacer
@@ -419,10 +418,19 @@ private const val AUTOMIX_CANVAS_RETIRE_MS = 700
 
 /** [image] filling this scope, centred and cropped as [ContentScale.Crop] would. */
 /** Draws as usual, and keeps what it drew in [layer] for a still taken later. */
-private fun Modifier.recordBackdrop(layer: GraphicsLayer): Modifier = drawWithContent {
-    layer.record { this@drawWithContent.drawContent() }
-    drawLayer(layer)
-}
+private fun Modifier.recordBackdrop(layer: GraphicsLayer, enabled: Boolean = true): Modifier =
+    if (!enabled) {
+        this
+    } else {
+        // Recording a full-screen layer costs a render target and a copy on
+        // every frame, so it only runs while a still can actually be asked for
+        // — the lyric-card picker. With it off the content is drawn straight,
+        // pixel for pixel the same.
+        drawWithContent {
+            layer.record { this@drawWithContent.drawContent() }
+            drawLayer(layer)
+        }
+    }
 
 internal fun DrawScope.drawCropped(image: ImageBitmap, alpha: Float = 1f) {
     if (size.width <= 0f || size.height <= 0f) return
@@ -2429,7 +2437,7 @@ fun NowPlayingScreen(
                         // no full-bleed banner here to be it instead.
                         fullArtworkBlurContent(
                             backgroundModifier
-                                .recordBackdrop(backdropLayer)
+                                .recordBackdrop(backdropLayer, enabled = lyricPicker.picking)
                                 .hazeSource(playerHaze)
                                 .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
                         )
@@ -2794,7 +2802,7 @@ fun NowPlayingScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .recordBackdrop(backdropLayer)
+                        .recordBackdrop(backdropLayer, enabled = lyricPicker.picking)
                         .hazeSource(playerHaze, zIndex = -1f),
                 ) {
                     if (legacyMeshBackdrop) {
@@ -4279,8 +4287,10 @@ fun NowPlayingScreen(
                                             // lead anywhere; the rest stay plain text.
                                             modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
                                         )
-                                        // Plain letters with a soft blur on them: no credit
-                                        // colouring, no crawl, no stagger behind the title.
+                                        // Plain letters, no effect: the blurred text
+                                        // read as a soft smudge, and a frosted strip
+                                        // behind one line reads as a pill nobody asked
+                                        // for.
                                         Text(
                                             text = song.artist,
                                             style = MaterialTheme.typography.titleLarge.copy(
@@ -4291,7 +4301,6 @@ fun NowPlayingScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
-                                                .blur(2.dp)
                                                 .clickable { onOpenArtist(song.artistId, song.artist) },
                                         )
                                     }
