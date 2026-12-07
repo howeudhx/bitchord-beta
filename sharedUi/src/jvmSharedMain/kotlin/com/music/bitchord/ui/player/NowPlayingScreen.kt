@@ -151,6 +151,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.VideoThumbnails
+import com.music.bitchord.ui.components.PlayerMenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.theme.HideStatusBar
 import com.music.bitchord.ui.theme.rememberScreenOrientation
@@ -1073,7 +1074,7 @@ fun NowPlayingScreen(
 
     val syncedLyricsEnabled by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by PlayerSettings.hideLyricsPreview.collectAsStateWithLifecycle()
-    val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val lyricsOffsetMs = rememberLyricsOffsetMs()
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
     val lyricsPlayhead = rememberLyricPlayhead(position)
@@ -4370,7 +4371,7 @@ fun NowPlayingScreen(
                                     } else {
                                         Haptic.Tap
                                     },
-                                    modifier = Modifier.menuAnchor(),
+                                    modifier = Modifier.menuAnchor(PlayerMenuAnchor),
                                 )
                             }
                         }

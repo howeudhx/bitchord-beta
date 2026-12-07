@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -420,11 +421,21 @@ private const val SKELETON_PERIOD_MS = 1_400
 /** What a line reads at while the list is being scrolled by hand. */
 private const val BROWSING_ALPHA = 0.8f
 
-/** The playing line sits at 1; the rest sit fractionally back from it. */
-private const val INACTIVE_SCALE = 0.98f
+/** The playing line sits at 1; the rest sit back from it, so the one being sung is the one you see. */
+private const val INACTIVE_SCALE = 0.9f
 
 /** A line under a finger dips, the way a button does. */
 private const val PRESSED_SCALE = 0.96f
+
+/**
+ * A line chosen in a pick rises past the one being sung. It is the answer to
+ * "did that press land", so it has to be the loudest thing on the panel, and
+ * the row it is chosen against steps back while the pick is open.
+ */
+private const val PICKED_SCALE = 1.06f
+
+/** How far the rows nobody chose fall back while a pick is open. */
+private const val PICK_VEIL_ALPHA = 0.4f
 
 /**
  * The break between verses, counted out rather than marked.
@@ -589,6 +600,46 @@ internal fun adjustedLyricsSeekTarget(lineTimeMs: Long, offsetMs: Int): Long =
     (lineTimeMs + offsetMs.toLong()).coerceAtLeast(0L)
 
 /**
+ * How much earlier than the reported playhead the words are read on an output
+ * that adds no delay of its own.
+ *
+ * The player reports the position Android believes is in the listener's ear,
+ * which means subtracting the latency the output claims. On the phone's own
+ * speaker and on the headphone jack that claim runs ahead of the sound — a
+ * wired set has no codec behind it, so nothing in the path accounts for the
+ * difference — and the words came in behind the voice. Bluetooth, USB and HDMI
+ * are left exactly as they were: those outputs time themselves well, and the
+ * words already landed on the beat there.
+ */
+internal const val LYRICS_OUTPUT_LEAD_MS = 120
+
+/** The lead the active output calls for: the constant above where it applies, nothing elsewhere. */
+internal fun lyricsOutputLeadMs(outputs: List<AudioOutputDevice>): Int {
+    val active = outputs.firstOrNull { it.isActive } ?: return 0
+    return when (active.kind) {
+        AudioOutputKind.PHONE, AudioOutputKind.WIRED -> LYRICS_OUTPUT_LEAD_MS
+        else -> 0
+    }
+}
+
+@Composable
+private fun rememberLyricsOutputLeadMs(): Int {
+    val outputs = rememberAudioOutputs()
+    return remember(outputs) { lyricsOutputLeadMs(outputs) }
+}
+
+/**
+ * The offset the words are actually read at: the user's own, less the lead the
+ * active output calls for. The offset sheet keeps showing the user's number;
+ * this is what the highlight and a tapped line seeks with.
+ */
+@Composable
+internal fun rememberLyricsOffsetMs(): Int {
+    val offset by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    return offset - rememberLyricsOutputLeadMs()
+}
+
+/**
  * The current lyric, one line, directly above the scrubber — or the line
  * saying why there isn't one.
  */
@@ -711,7 +762,9 @@ internal class LyricPlayhead(
 @Composable
 internal fun rememberLyricPlayhead(position: PlaybackPosition): LyricPlayhead {
     val offset = PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
-    return remember(position, offset) { LyricPlayhead(position, offset) }
+    val lead = rememberLyricsOutputLeadMs()
+    val effective = remember(offset, lead) { derivedStateOf { offset.value - lead } }
+    return remember(position, effective) { LyricPlayhead(position, effective) }
 }
 
 private fun nanosToMs(nanos: Long): Double = nanos / 1_000_000.0
@@ -2156,6 +2209,10 @@ internal fun LyricsPanel(
             val lineAlpha by animateFloatAsState(
                 targetValue = when {
                     !isSynced -> 0.95f
+                    // A pick is a question with one answer: the line chosen is
+                    // the only one at full strength, and what is not chosen
+                    // steps back far enough that the answer is not in doubt.
+                    picking -> if (index in picked) 1f else PICK_VEIL_ALPHA
                     isActive -> 1f
                     // Reading by hand is not following along: the stack flattens
                     // to one brightness so no row is being pointed at.
@@ -2267,14 +2324,12 @@ internal fun LyricsPanel(
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 }
-                // The stack sits fractionally back and the playing line comes
-                // forward to meet you, rather than the playing line swelling
-                // past the others — a smaller move, and one that doesn't push
-                // the type around the line it hands over to.
-                //
-                // Anchored to the left edge, so the words don't slide sideways
-                // under the highlight; scaling about the centre would fight the
-                // sweep. A row under a finger dips, the way a button does.
+                // The stack sits back and the playing line comes forward to
+                // meet you — the whole panel is in focus, and the row being
+                // sung is the one standing at full size. Anchored to the left
+                // edge, so the words don't slide sideways under the highlight;
+                // scaling about the centre would fight the sweep. A row under a
+                // finger dips, the way a button does.
                 // Behind the panel's focus, so the words close up to full
                 // brightness as it leaves rather than when the last syllable
                 // lands — the dim, the blur and the movement together.
@@ -2289,6 +2344,7 @@ internal fun LyricsPanel(
                 val scale by animateFloatAsState(
                     targetValue = when {
                         pressed -> PRESSED_SCALE
+                        index in picked -> PICKED_SCALE
                         isActive -> 1f
                         else -> INACTIVE_SCALE
                     },
@@ -2357,9 +2413,20 @@ internal fun LyricsPanel(
                     // is picked is read against what isn't.
                     .background(
                         when {
-                            index in picked -> Color.White.copy(alpha = 0.16f)
-                            picking -> Color.White.copy(alpha = 0.05f)
+                            index in picked -> Color.White.copy(alpha = 0.2f)
+                            picking -> Color.White.copy(alpha = 0.04f)
                             else -> Color.Transparent
+                        },
+                    )
+                    .then(
+                        if (index in picked) {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                        } else {
+                            Modifier
                         },
                     )
                     // A combined click because long-press is the way in: a list

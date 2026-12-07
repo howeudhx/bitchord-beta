@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.ExplicitBadge
+import com.music.bitchord.ui.components.PlayerMenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -528,7 +529,7 @@ internal fun LandscapeCredits(
                 icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
                 contentDescription = stringResource(Res.string.more),
                 onClick = onOpenMenu,
-                modifier = Modifier.menuAnchor(),
+                modifier = Modifier.menuAnchor(PlayerMenuAnchor),
             )
         }
     }

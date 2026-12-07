@@ -30,6 +30,14 @@ object MenuAnchor {
     private var bounds: Rect? = null
     private var recordedAt = 0L
 
+    /**
+     * Runs on the press a menu will hang off, given the [menuAnchor] tag of the
+     * button pressed. Lets the player take the still its frost blurs while the
+     * finger is still down, so the frame the menu opens on draws the player
+     * once instead of twice and waits on no read-back — see [PlayerMenuAnchor].
+     */
+    var onPress: ((Any?) -> Unit)? = null
+
     internal fun record(bounds: Rect) {
         this.bounds = bounds
         recordedAt = System.nanoTime()
@@ -46,19 +54,28 @@ object MenuAnchor {
 }
 
 /**
+ * Marks the player's own ⋯, whose menu frosts the screen behind it: pressing
+ * it takes that still early. Any other ⋮ leaves the tag null.
+ */
+object PlayerMenuAnchor
+
+/**
  * Marks this — a ⋮ or ⋯ button — as what a menu hangs off: its bounds go to
  * [MenuAnchor] the moment it is pressed, without taking the press from the
- * button's own click.
+ * button's own click. [tag] is handed to [MenuAnchor.onPress] with the press.
  */
 @Composable
-fun Modifier.menuAnchor(): Modifier {
+fun Modifier.menuAnchor(tag: Any? = null): Modifier {
     val anchor = remember { AnchorCoordinates() }
     return this
         .onPlaced { anchor.coordinates = it }
-        .pointerInput(Unit) {
+        .pointerInput(tag) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                anchor.coordinates?.takeIf { it.isAttached }?.let { MenuAnchor.record(it.boundsInWindow()) }
+                anchor.coordinates?.takeIf { it.isAttached }?.let {
+                    MenuAnchor.record(it.boundsInWindow())
+                    MenuAnchor.onPress?.invoke(tag)
+                }
             }
         }
 }

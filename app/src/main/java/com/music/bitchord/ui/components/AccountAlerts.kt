@@ -41,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +58,7 @@ import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 
 /**
- * Same UIAlertController shape as [UpdateAvailableDialog] — frosted card,
+ * Same UIAlertController shape as [ServerEditorAlert] — frosted card,
  * hairline rules, full-width stacked actions — but with a text field for the
  * one bit of input this alert needs.
  */
@@ -929,6 +930,96 @@ internal fun AlertScaffold(
                     onClick = {},
                 ),
             content = content,
+        )
+    }
+}
+
+/** The height every alert action row is drawn at, so two of them line up. */
+internal val ACTION_HEIGHT = 44.dp
+
+/** UIAlertController's own metrics: fixed narrow width, 14pt corner, 44pt rows. */
+internal val ALERT_WIDTH = 270.dp
+internal val ALERT_CORNER = 14.dp
+
+/**
+ * Full-bleed action row. Tinted rather than filled, so the two read as equals
+ * in weight and only the font differentiates the default action — the alert's
+ * whole point is that neither choice is a trap.
+ *
+ * [destructive] is the one exception to that: an action that deletes something
+ * is red in this lineage, because the point there *is* to break the symmetry.
+ * It stays a plain row rather than a filled button, so it reads as a warning
+ * and not as the thing to press.
+ */
+@Composable
+internal fun AlertAction(
+    label: String,
+    emphasised: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ACTION_HEIGHT)
+            // iOS washes the whole row instead of drawing a ripple inside it.
+            .background(
+                if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+            )
+            .clickable(
+                enabled = enabled,
+                indication = null,
+                interactionSource = interactionSource,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 17.sp,
+                fontWeight = if (emphasised) FontWeight.W600 else FontWeight.W400,
+            ),
+            color = (if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                .copy(alpha = if (enabled) 1f else 0.4f),
+        )
+    }
+}
+
+/** Hairline separator — [HorizontalDivider][androidx.compose.material3.HorizontalDivider]'s 1dp reads as a bar at this scale. */
+@Composable
+internal fun AlertRule(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+    )
+}
+
+/** The dim behind an alert, deep enough to lift the card and no deeper. */
+internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.28f)
+
+/** The one filled button the app uses, at the row height a thumb expects. */
+@Composable
+internal fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .alpha(if (enabled) 1f else 0.35f)
+            .clip(RoundedCornerShape(25.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onPrimary,
         )
     }
 }

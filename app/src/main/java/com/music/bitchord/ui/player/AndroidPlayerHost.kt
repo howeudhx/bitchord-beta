@@ -409,7 +409,9 @@ private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : Play
     @Composable
     override fun Modifier.frostSource(): Modifier = snapshotBackdropSource(backdrop)
 
-    override fun capture() = backdrop.capture()
+    override fun capture() {
+        backdrop.capture()
+    }
 
     override fun release() = backdrop.release()
 

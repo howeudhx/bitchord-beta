@@ -58,8 +58,23 @@ class SnapshotBackdrop internal constructor() : Backdrop {
     private var inverseLayerScope: InverseLayerScope? = null
 
     /** Takes a still of the source on its next frame. */
-    fun capture() {
+    fun capture(): Int {
         requests++
+        return requests
+    }
+
+    /**
+     * Whether a still asked for by [capture] is in — for a press that asks
+     * early and wants the click to know it need not ask again.
+     */
+    fun hasStillSince(request: Int): Boolean = image != null && handled >= request
+
+    /**
+     * Takes a still only if none is in and none is already being taken — the
+     * way a click asks when the press before it got there too late.
+     */
+    fun captureIfMissing() {
+        if (image == null && requests == handled) requests++
     }
 
     /** Whether a still is in — for a panel that would rather not open on none. */
