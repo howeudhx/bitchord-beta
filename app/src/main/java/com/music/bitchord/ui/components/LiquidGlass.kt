@@ -81,13 +81,15 @@ private const val SURFACE_OPACITY = 0.4f
 private const val GLASS_RESOLUTION_SCALE = 0.33f
 
 /**
- * The blur and resolution under [AppSettings.glassPerformance]. With no lens to
- * bend what is behind it, the frost alone has to break up a page's text, so it
- * is twice the radius — and that wider blur hides a smaller recording, which
- * takes the surface from about 11% of its pixels to about 6%.
+ * The recording fraction under [AppSettings.glassPerformance].
+ *
+ * A quarter rather than a third: 44% fewer pixels go through the colour matrix,
+ * the blur and the lens shader on every surface, and the lens is what breaks up
+ * the coarser upscale a blur alone would smear. The radius stays [BLUR_RADIUS_DP]
+ * because a wider frost is what made this mode look like plain blurred plastic
+ * next to the lens it was standing in for.
  */
-private const val FROST_BLUR_RADIUS_DP = 16f
-private const val FROST_RESOLUTION_SCALE = 0.25f
+private const val GLASS_PERFORMANCE_RESOLUTION_SCALE = 0.25f
 
 /**
  * The hairline along a bar's edge, and what stands in for the glass rim
@@ -198,9 +200,12 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
  * without RenderEffect support — callers should still gate on [isGlassSupported]
  * to fall back to the regular Haze treatment there.
  *
- * Under [AppSettings.glassPerformance] the lens goes and the blur frosts instead,
- * for phones that can't spare the refraction shader. The vibrancy, tint, rim and
- * shadow are the same either way. "Reduce dynamic blur" deliberately does not
+ * Under [AppSettings.glassPerformance] it is the same lens with the dear parts
+ * taken out: the surface records at a quarter resolution instead of a third and
+ * runs the single-sample refraction shader, without the dispersion pass or the
+ * depth cue. Same shape and the same bend, for phones that can't spare the full
+ * cost. The vibrancy, tint, rim and shadow are the same either way. "Reduce
+ * dynamic blur" deliberately does not
  * apply here: a surface that opted into liquid glass is the one place the setting
  * would swap the material itself, and every other surface still drops its
  * sampling while the switch is on.
@@ -219,9 +224,9 @@ fun Modifier.liquidGlass(
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
-    val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
+    val resolutionScale =
+        if (glassPerformance) GLASS_PERFORMANCE_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
+    val blurPx = with(density) { BLUR_RADIUS_DP.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
@@ -237,12 +242,12 @@ fun Modifier.liquidGlass(
         effects = {
             colorControls(saturation = 1f + 0.5f * VIBRANCY)
             blur(blurPx)
-            if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 lens(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
-                    depthEffect = true,
-                    chromaticAberration = true,
+                    depthEffect = !glassPerformance,
+                    chromaticAberration = !glassPerformance,
                 )
             }
         },

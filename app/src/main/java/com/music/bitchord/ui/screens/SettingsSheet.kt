@@ -1232,7 +1232,7 @@ fun SettingsScreen(
             // frames of its own. Reduce dynamic blur turns it off.
             if (liquidGlass && liquidGlassSupported) {
                 val glassPerformanceTitle = stringResource(R.string.glass_performance)
-                row(glassPerformanceTitle, "glass", "performance", "refraction", "frosted", "lag", divided = false) {
+                row(glassPerformanceTitle, "glass", "performance", "refraction", "lens", "lag", divided = false) {
                     SettingsSubRow(
                         title = glassPerformanceTitle,
                         checked = glassPerformance,

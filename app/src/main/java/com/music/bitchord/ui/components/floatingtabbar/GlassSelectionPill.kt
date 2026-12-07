@@ -541,9 +541,10 @@ internal fun FlatSelectionPill(
  * At the end of that it is drawing the bar, the fill and the tabs with no lens,
  * which is exactly what [FlatSelectionPill] under the tabs draws.
  *
- * Under [AppSettings.glassPerformance] it makes the same moves with no lens. The
- * fill stays on throughout, because with nothing bending behind it, a clear pill
- * would be a rim around nothing.
+ * Under [AppSettings.glassPerformance] it keeps the lens but runs the
+ * single-sample refraction shader, so the clear stage still has something
+ * bending behind it. Only below Android 13, where the lens does not exist at
+ * all, does the fill stay on: a rim around nothing reads as a bug.
  */
 @Composable
 internal fun GlassSelectionPill(
@@ -556,9 +557,10 @@ internal fun GlassSelectionPill(
     val page = LocalAppBackdrop.current
     val shape = remember { RoundedCornerShape(percent = 50) }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val lensAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val backdrop = remember(page, barGlass, tabRow, fillColor, glassPerformance) {
         SelectionPillBackdrop(page, barGlass, tabRow) {
-            if (glassPerformance) fillColor
+            if (!lensAvailable) fillColor
             else fillColor.copy(alpha = fillColor.alpha * (1f - motion.material))
         }
     }
@@ -567,11 +569,11 @@ internal fun GlassSelectionPill(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (lensAvailable) {
                     lens(
                         refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
                         refractionAmount = LENS_AMOUNT.toPx() * motion.material,
-                        chromaticAberration = true,
+                        chromaticAberration = !glassPerformance,
                     )
                 }
             },
