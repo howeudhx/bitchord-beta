@@ -1521,7 +1521,7 @@
     <string name="certificate_expired_body">Certificate expired — update the app to receive a new certificate</string>
     <string name="certificate_update_action">Update app</string>
     <string name="certificate_expired_dialog_title">Certificate expired</string>
-    <string name="certificate_expired_dialog_body">This certificate has expired. Update the app for a new one, or continue without it — that needs the terms read to the end and accepted.</string>
+    <string name="certificate_expired_dialog_body">This certificate has expired, so the optimized paths have ended. Update the app for a new certificate — they come back on the next check. Reading the terms explains what continuing without one means.</string>
     <string name="certificate_update_app">Update app</string>
     <string name="certificate_id">Certificate ID</string>
     <string name="certificate_no_id">No certificate yet</string>

@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Spacer
@@ -140,6 +141,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -615,22 +617,52 @@ private val TileShape = RoundedCornerShape(8.dp)
 internal fun autoMixStaticSleeveShare(fullBleed: Boolean, settledShare: Float, revealing: Boolean): Float =
     if (!revealing) settledShare else if (fullBleed) 1f else 0f
 
-/** The same bottom feather for the sleeve and a still drawn below the hero host. */
-private fun Modifier.artworkBottomFade(shown: () -> Float, fraction: () -> Float): Modifier = drawWithContent {
-    drawContent()
-    val share = shown()
-    if (share > 0f) {
-        drawRect(
+/**
+ * The mask the bottom feather is cut from, held across frames.
+ *
+ * The feather used to be a fresh array of [FADE_CURVE_STOPS] stops and a fresh
+ * brush on every frame of every collapse, drag and dissolve — two dozen
+ * allocations a frame on exactly the gesture that can least afford them. The
+ * stops do not depend on [shown] at all: cutting with [BlendMode.DstOut] at
+ * alpha `share` gives the same `1 - share * smootherStep(t)` as fading each stop
+ * into `DstIn`, so the mask is rebuilt only when its band or the surface moves.
+ */
+private class ArtworkFadeMask {
+    private var key = Long.MIN_VALUE
+    private var brush: Brush = Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
+
+    fun brushFor(height: Float, fraction: Float): Brush {
+        val band = (fraction * 4096f).toInt()
+        val k = (height.toRawBits().toLong() shl 32) or (band.toLong() and 0xFFFFFFFFL)
+        if (k != key) {
+            key = k
             brush = Brush.verticalGradient(
                 colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                     val t = i / FADE_CURVE_STOPS.toFloat()
-                    t to Color.Black.copy(alpha = 1f - share * smootherStep(t))
+                    t to Color.Black.copy(alpha = smootherStep(t))
                 },
-                startY = size.height * (1f - fraction()),
-                endY = size.height,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
+                startY = height * (1f - band / 4096f),
+                endY = height,
+            )
+        }
+        return brush
+    }
+}
+
+/** The same bottom feather for the sleeve and a still drawn below the hero host. */
+@Composable
+private fun Modifier.artworkBottomFade(shown: () -> Float, fraction: () -> Float): Modifier {
+    val mask = remember { ArtworkFadeMask() }
+    return drawWithContent {
+        drawContent()
+        val share = shown()
+        if (share > 0f) {
+            drawRect(
+                brush = mask.brushFor(size.height, fraction()),
+                alpha = share,
+                blendMode = BlendMode.DstOut,
+            )
+        }
     }
 }
 
@@ -4226,8 +4258,6 @@ fun NowPlayingScreen(
                                     modifier = Modifier.additiveChrome(LocalPlayerChrome.current),
                                 ) { infoSong ->
                                     val song = infoSong
-                                    // Stagger each block's artist only if its own title crawls.
-                                    var titleOverflowing by remember { mutableStateOf(false) }
                                     val scrolling = scrolls()
                                     val artistColor = chromeWhite(0.55f)
                                     Column {
@@ -4245,27 +4275,24 @@ fun NowPlayingScreen(
                                             } else {
                                                 null
                                             },
-                                            onOverflowChange = { titleOverflowing = it },
                                             // Only the tracks YouTube hands us a browse id for
                                             // lead anywhere; the rest stay plain text.
                                             modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
                                         )
-                                        ArtistCreditsMarquee(
+                                        // Plain letters with a soft blur on them: no credit
+                                        // colouring, no crawl, no stagger behind the title.
+                                        Text(
                                             text = song.artist,
-                                            credits = remember(song.artist, song.artists, song.artistId) {
-                                                artistCredits(song.artist, song.artists, song.artistId)
-                                            },
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontWeight = FontWeight.W500,
                                                 fontSize = 20.sp,
                                             ),
                                             color = artistColor,
-                                            enabled = scrolling,
-                                            // A title that's also scrolling gets to go first —
-                                            // starting together reads as clutter, so the artist
-                                            // waits a beat before it joins in.
-                                            startDelayMillis = if (titleOverflowing) MARQUEE_ARTIST_STAGGER_MS else 0L,
-                                            onOpenArtist = onOpenArtist,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .blur(2.dp)
+                                                .clickable { onOpenArtist(song.artistId, song.artist) },
                                         )
                                     }
                                 }

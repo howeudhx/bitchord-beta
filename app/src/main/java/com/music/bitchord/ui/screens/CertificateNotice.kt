@@ -146,6 +146,9 @@ internal fun CertificateExpiryGate() {
         CertificateTermsDialog(
             onAccept = {
                 CertificateNotice.dismissTerms()
+                // The expired answer already ended the optimization when it was
+                // read; this repeats it so accepting the terms always has the
+                // effect the terms describe, whatever state the read left behind.
                 AppSettings.setOptimizationSuspended(true)
             },
             onUpdate = {

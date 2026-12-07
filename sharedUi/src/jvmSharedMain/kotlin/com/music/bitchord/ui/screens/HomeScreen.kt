@@ -912,7 +912,10 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
         MeshGradientBackground(
             palette = palette,
             trackKey = trackKey,
-            continuous = true,
+            // A shelf of these scrolls past several at a time; a permanent
+            // orbit means re-blurring each of them every frame while the list
+            // moves. Drift once on appear, then hold.
+            continuous = false,
             blurRadius = 24.dp,
         )
         Icon(
@@ -954,7 +957,7 @@ internal fun ShelfCard(
                     MeshGradientBackground(
                         palette = palette,
                         trackKey = "local:downloads",
-                        continuous = true,
+                        continuous = false,
                         blurRadius = 24.dp,
                     )
                     Icon(

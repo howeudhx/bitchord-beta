@@ -560,6 +560,41 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+/**
+ * The account switcher, kept composed so dismissing it plays the exit. Split
+ * out of [BitChordApp] because that composable sits at the JVM method-size
+ * limit and every inline lambda in it costs bytes.
+ */
+@Composable
+private fun AccountSelectorOverlay(
+    visible: Boolean,
+    accounts: List<com.music.bitchord.auth.GoogleAccountSession>,
+    activeAccountId: String?,
+    activeProfileId: String?,
+    hazeState: HazeState,
+    viewModel: MainViewModel,
+    onDismiss: () -> Unit,
+    onAddAccount: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    if (visible) BackHandler(onBack = onDismiss)
+    AccountProfileSelector(
+        visible = visible,
+        accounts = accounts,
+        activeAccountId = activeAccountId,
+        activeProfileId = activeProfileId,
+        hazeState = hazeState,
+        onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
+        onAddAccount = onAddAccount,
+        onRemoveAccount = { selected ->
+            viewModel.removeAccount(selected.accountId)
+            onDismiss()
+        },
+        onOpenSettings = onOpenSettings,
+        onDismiss = onDismiss,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BitChordApp(
@@ -5880,29 +5915,23 @@ private fun BitChordApp(
             )
         }
 
-        if (showAccountSelector) {
-            BackHandler { showAccountSelector = false }
-            AccountProfileSelector(
-                accounts = googleAccounts,
-                activeAccountId = activeAccountId,
-                activeProfileId = activeProfileId,
-                hazeState = hazeState,
-                onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
-                onAddAccount = {
-                    showAccountSelector = false
-                    webSession = WebSessionMode.SIGN_IN
-                },
-                onRemoveAccount = { selected ->
-                    viewModel.removeAccount(selected.accountId)
-                    showAccountSelector = false
-                },
-                onOpenSettings = {
-                    showAccountSelector = false
-                    navigator.push(AppRoute.Settings)
-                },
-                onDismiss = { showAccountSelector = false },
-            )
-        }
+        AccountSelectorOverlay(
+            visible = showAccountSelector,
+            accounts = googleAccounts,
+            activeAccountId = activeAccountId,
+            activeProfileId = activeProfileId,
+            hazeState = hazeState,
+            viewModel = viewModel,
+            onDismiss = { showAccountSelector = false },
+            onAddAccount = {
+                showAccountSelector = false
+                webSession = WebSessionMode.SIGN_IN
+            },
+            onOpenSettings = {
+                showAccountSelector = false
+                navigator.push(AppRoute.Settings)
+            },
+        )
 
         if (showAppLanguage) {
             BackHandler { showAppLanguage = false }

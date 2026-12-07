@@ -84,12 +84,17 @@ object CertificateStore {
         loaded = true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() } ?: return
-        _certificate.value = Certificate(
+        val saved = Certificate(
             id = id,
             expired = prefs.getBoolean(KEY_EXPIRED, false),
             checkedAt = prefs.getLong(KEY_CHECKED_AT, 0L),
             live = false,
         )
+        _certificate.value = saved
+        // Applied before the first network read, so a certificate that expired
+        // while the app was closed has the optimized paths off on entry — the
+        // same answer whether the API is reachable or not.
+        applyOptimizationState(saved)
     }
 
     /**
@@ -139,10 +144,10 @@ object CertificateStore {
             )
             save(context, fresh)
             _certificate.value = fresh
-            // The certificate is what vouches for the optimized paths, so a
-            // fresh valid one puts them back without asking. Set in Settings
-            // while the old one was expired, cleared here.
-            if (!fresh.expired) AppSettings.setOptimizationSuspended(false)
+            // The certificate alone decides: an expired one ends the optimized
+            // paths with no consent step, and a fresh valid one puts them back
+            // without asking. Both directions go through the same call.
+            applyOptimizationState(fresh)
             true
         } catch (error: Exception) {
             Log.w(TAG, "Certificate check failed", error)
@@ -224,6 +229,15 @@ object CertificateStore {
 
     private fun field(obj: JsonObject, name: String): JsonElement? =
         obj[name] ?: obj.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    /**
+     * The one place the certificate decides the optimized paths: expired turns
+     * them off, valid leaves them running. Called for the answer read from disk
+     * and for the one read from the API, so both entry paths agree.
+     */
+    private fun applyOptimizationState(certificate: Certificate) {
+        AppSettings.setOptimizationSuspended(certificate.expired)
+    }
 
     private fun save(context: Context, certificate: Certificate) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

@@ -1608,7 +1608,7 @@
     <string name="certificate_expired_body">ใบรับรองหมดอายุ — อัปเดตแอปเพื่อรับใบรับรองใหม่</string>
     <string name="certificate_update_action">อัปเดตแอป</string>
     <string name="certificate_expired_dialog_title">ใบรับรองหมดอายุ</string>
-    <string name="certificate_expired_dialog_body">ใบรับรองนี้หมดอายุแล้ว อัปเดตแอปเพื่อรับใบรับรองใหม่ หรือยืนยันจะใช้ต่อโดยไม่มีใบรับรอง ซึ่งต้องอ่านข้อกำหนดให้จบและกดยอมรับก่อน</string>
+    <string name="certificate_expired_dialog_body">ใบรับรองนี้หมดอายุแล้ว ระบบจึงปิดโหมด optimized ไปแล้ว อัปเดตแอปเพื่อรับใบรับรองใหม่ ระบบจะกลับมา optimized ในการตรวจครั้งถัดไป หรืออ่านข้อกำหนดเพื่อดูว่าการใช้ต่อโดยไม่มีใบรับรองหมายถึงอะไร</string>
     <string name="certificate_update_app">อัปเดตแอป</string>
     <string name="certificate_continue_anyway">ยืนยันจะใช้ต่อ</string>
     <string name="certificate_terms_title">ยืนยันจะใช้ต่อโดยไม่มีใบรับรองที่ถูกต้อง?</string>

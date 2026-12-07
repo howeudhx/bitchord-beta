@@ -586,11 +586,13 @@ object AppSettings {
     val lyricsBlur = MutableStateFlow(true)
 
     /**
-     * True while the build's certificate has expired and the user chose to keep
-     * using the app anyway. The certificate vouches for the optimized paths, so
-     * continuing without it ends them: every dynamic blur, animated layer and
-     * motion path the switches below can turn on is turned on, and nothing is
-     * skipped for the frame budget. See [setOptimizationSuspended].
+     * True while the build's certificate is expired. The certificate vouches
+     * for the optimized paths, so its absence ends them without asking: every
+     * dynamic blur, animated layer and motion path the switches below can turn
+     * on is turned on, and nothing is skipped for the frame budget. A valid
+     * certificate clears it again on the next read. See [CertificateStore],
+     * which is the only writer besides the terms dialog, and
+     * [setOptimizationSuspended].
      */
     val optimizationSuspended = MutableStateFlow(false)
 
@@ -1657,7 +1659,25 @@ object AppSettings {
         progressiveBlur.value = true
         lyricsBlur.value = true
         animatedCanvas.value = true
-        reduceAnimation.value = false
+        // The battery/render-rate shortcut is part of the same set: ended with
+        // the rest, and restored by [reloadPerformanceSwitches] with the rest.
+        highPerformanceMode.value = false
+        // The app's own reduced-motion switch is a frame-budget shortcut and is
+        // dropped with the rest. Android's "Remove animations" is not: that is
+        // the listener's accessibility setting, and ending the optimization is
+        // no reason to animate for someone who asked the OS to stop.
+        reduceAnimation.value = systemAnimationsOff
+    }
+
+    /**
+     * True when the certificate is expired and [shortcut] would turn one of the
+     * optimized paths back on, in which case the unoptimized set is restored and
+     * the caller must drop the change. Switching a shortcut off is never blocked.
+     */
+    private fun expiredBlocks(shortcut: Boolean): Boolean {
+        if (!shortcut || !optimizationSuspended.value) return false
+        applyUnoptimizedSwitches()
+        return true
     }
 
     private fun reloadPerformanceSwitches() {
@@ -1667,6 +1687,7 @@ object AppSettings {
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
+        highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         reduceAnimation.value = reduceAnimationByUser || systemAnimationsOff
         if (highPerformanceMode.value) reduceDynamicBlur.value = false
     }
@@ -1758,11 +1779,13 @@ object AppSettings {
     }
 
     fun setDisableBlendEffects(value: Boolean) {
+        if (expiredBlocks(value)) return
         disableBlendEffects.value = value
         prefs.edit().putBoolean(KEY_DISABLE_BLEND_EFFECTS, value).apply()
     }
 
     fun setReduceDynamicBlur(value: Boolean) {
+        if (expiredBlocks(value)) return
         reduceDynamicBlur.value = value
         if (value) highPerformanceMode.value = false
         val editor = prefs.edit().putBoolean(KEY_REDUCE_BLUR, value)
@@ -1772,20 +1795,28 @@ object AppSettings {
 
     fun setLiquidGlass(value: Boolean) {
         liquidGlass.value = value
+        // Glass can only be sampled from a recorded backdrop, and "reduce
+        // dynamic blur" is what stops that recording and fills the surfaces
+        // solid — so asking for liquid glass clears it rather than leaving the
+        // toggle on with nothing to show for it.
+        if (value) setReduceDynamicBlur(false)
         prefs.edit().putBoolean(KEY_LIQUID_GLASS, value).apply()
     }
 
     fun setGlassPerformance(value: Boolean) {
+        if (expiredBlocks(value)) return
         glassPerformance.value = value
         prefs.edit().putBoolean(KEY_GLASS_PERFORMANCE, value).apply()
     }
 
     fun setProgressiveBlur(value: Boolean) {
+        if (expiredBlocks(!value)) return
         progressiveBlur.value = value
         prefs.edit().putBoolean(KEY_PROGRESSIVE_BLUR, value).apply()
     }
 
     fun setHighPerformanceMode(value: Boolean) {
+        if (expiredBlocks(value)) return
         highPerformanceMode.value = value
         // Deliberately leaves reduceAnimation alone: it is the listener's
         // accessibility choice, and a performance toggle has no business
@@ -1807,6 +1838,7 @@ object AppSettings {
     }
 
     fun setLyricsBlur(value: Boolean) {
+        if (expiredBlocks(!value)) return
         lyricsBlur.value = value
         prefs.edit().putBoolean(KEY_LYRICS_BLUR, value).apply()
     }
@@ -1983,6 +2015,7 @@ object AppSettings {
     }
 
     fun setAnimatedCanvas(value: Boolean) {
+        if (expiredBlocks(!value)) return
         animatedCanvas.value = value
         prefs.edit().putBoolean(KEY_ANIMATED_CANVAS, value).apply()
     }

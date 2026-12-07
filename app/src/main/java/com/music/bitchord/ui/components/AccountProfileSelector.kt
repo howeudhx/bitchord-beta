@@ -5,6 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +75,11 @@ fun AccountProfileSelector(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Kept composed by the caller and animated in and out here, so dismissing
+     * the selector plays the exit instead of snapping it off screen.
+     */
+    visible: Boolean = true,
 ) {
     var managing by remember { mutableStateOf(false) }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -86,11 +101,45 @@ fun AccountProfileSelector(
             fallbackTint = material.fallbackTint,
         )
     }
-    Column(
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .48f))
-            .clickable(onClick = onDismiss),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Box(modifier.fillMaxSize()) {
+        // Scrim fades on its own so the card can move without dragging a
+        // full-screen sheet of black with it.
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(170)),
+            exit = fadeOut(tween(140)),
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = .48f))
+                    .clickable(onClick = onDismiss),
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(150)) +
+                slideInVertically(
+                    initialOffsetY = { -it / 14 },
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 520f),
+                ) +
+                scaleIn(
+                    initialScale = 0.95f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 480f),
+                ),
+            exit = fadeOut(tween(110)) +
+                slideOutVertically(
+                    targetOffsetY = { -it / 20 },
+                    animationSpec = tween(150),
+                ) +
+                scaleOut(
+                    targetScale = 0.97f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = tween(150),
+                ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -141,6 +190,8 @@ fun AccountProfileSelector(
                 item { SelectorAction(SfIcons.Add, stringResource(R.string.add_account), onClick = onAddAccount) }
                 item { SelectorAction(SfIcons.Close, stringResource(R.string.manage_accounts)) { managing = !managing } }
                 item { SelectorAction(SfIcons.Settings, stringResource(R.string.settings), onClick = onOpenSettings) }
+            }
+        }
             }
         }
     }

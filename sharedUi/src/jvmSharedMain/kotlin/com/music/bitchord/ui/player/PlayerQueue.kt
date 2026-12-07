@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
@@ -153,30 +154,35 @@ internal fun keepScrollInList(listState: LazyListState) = object : NestedScrollC
  */
 private val QUEUE_ROW_MOTION = tween<IntOffset>(durationMillis = 200, easing = FastOutSlowInEasing)
 
-/** Softens the list where it meets the header and the scrubber. */
+/**
+ * Softens the list where it meets the header and the scrubber.
+ *
+ * The two masks are built once per size and inset — this runs on every frame of
+ * a scroll and a fling, and two brushes and four colours per frame were the only
+ * allocations left on that path. Still drawn through the offscreen layer the
+ * `DstIn` cut needs.
+ */
 internal fun Modifier.fadingEdges(bottomInset: Dp = 0.dp): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
+    .drawWithCache {
         val bottom = (size.height - bottomInset.toPx()).coerceAtLeast(0f)
-        clipRect(bottom = bottom) {
-            this@drawWithContent.drawContent()
-            val fade = 28.dp.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startY = 0f,
-                    endY = fade,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startY = bottom - fade,
-                    endY = bottom,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+        val fade = 28.dp.toPx()
+        val top = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.Black),
+            startY = 0f,
+            endY = fade,
+        )
+        val foot = Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = bottom - fade,
+            endY = bottom,
+        )
+        onDrawWithContent {
+            clipRect(bottom = bottom) {
+                this@onDrawWithContent.drawContent()
+                drawRect(brush = top, blendMode = BlendMode.DstIn)
+                drawRect(brush = foot, blendMode = BlendMode.DstIn)
+            }
         }
     }
 
