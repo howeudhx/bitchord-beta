@@ -37,9 +37,10 @@ internal object NowPlayingCanvasDecoders {
 
         /**
          * stop() hands the codec back on the player's own thread, so the slot is free
-         * straight away. release() blocks the main thread until that thread quits, which
-         * landed on the reveal's final frames (outgoing promotion) or mid-reveal (a
-         * sealed-out standby), so it runs later, off the transition.
+         * straight away. release() joins that thread, which blocked the main thread for
+         * 40–50 ms on the reveal's final frames (outgoing promotion) or mid-reveal (a
+         * sealed-out standby) and, a second later, under the scroll of the page the
+         * player had just left. It now runs later, on the teardown worker.
          */
         fun close(afterRelease: () -> Unit = {}) {
             if (closed) return
@@ -49,22 +50,17 @@ internal object NowPlayingCanvasDecoders {
             } finally {
                 returnSlot()
             }
-            pendingRelease = afterRelease
-            mainHandler.postDelayed(::releaseWhenIdle, DEFERRED_RELEASE_MS)
-        }
-
-        private var pendingRelease: () -> Unit = {}
-
-        // A retired Spotify Canvas or sealed-out standby closes while the mix is still
-        // animating. Keep its blocking release() off every frame of that mix.
-        private fun releaseWhenIdle() {
-            if (AutoMixVisualFeed.state.value?.mixActive == true) {
-                mainHandler.postDelayed(::releaseWhenIdle, DEFERRED_RELEASE_MS)
-                return
-            }
-            runCatching { player.release() }
-            released = true
-            pendingRelease()
+            // Deferred so a clip that is coming straight back keeps its decoder warm;
+            // the teardown itself runs on the worker, so it no longer has to wait for
+            // the mix to stop animating before it can run.
+            mainHandler.postDelayed(
+                {
+                    releaseCanvasDecoder(player)
+                    released = true
+                    afterRelease()
+                },
+                DEFERRED_RELEASE_MS,
+            )
         }
     }
 }

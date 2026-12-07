@@ -75,6 +75,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import java.util.Locale
+import java.util.concurrent.Executors
 
 private const val TAG = "CanvasArtworkPlayer"
 
@@ -333,7 +334,7 @@ internal fun AndroidCanvasArtworkPlayer(
                 player.stop()
                 mainHandler.postDelayed(
                     {
-                        player.release()
+                        releaseCanvasDecoder(player)
                         teardown.releaseOrphan()
                     },
                     DEFERRED_RELEASE_MS,
@@ -1151,6 +1152,29 @@ internal fun mimeTypeOf(url: String): String? {
         path.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
         path.endsWith(".mp4") -> MimeTypes.VIDEO_MP4
         else -> null
+    }
+}
+
+/**
+ * Tear a stopped decoder down away from the UI thread.
+ *
+ * `release()` joins the decoder's playback thread, which costs the caller 40–50 ms
+ * — three dropped frames at 60 Hz. It went off a one-second timer after a clip left
+ * the screen, which is exactly when the page underneath is being scrolled, so the
+ * stall landed on a moving list. By then the player is stopped, its listeners are
+ * gone and nothing reads it again: the teardown is native cleanup, and a worker can
+ * take it. release() only warns when it is called off its application thread; if it
+ * ever refuses, the release is retried on main so no decoder is leaked.
+ */
+private val decoderTeardown = Executors.newSingleThreadExecutor { task ->
+    Thread(task, "canvas-decoder-teardown").apply { isDaemon = true }
+}
+
+internal fun releaseCanvasDecoder(player: ExoPlayer) {
+    decoderTeardown.execute {
+        if (runCatching { player.release() }.isFailure) {
+            Handler(Looper.getMainLooper()).post { runCatching { player.release() } }
+        }
     }
 }
 
