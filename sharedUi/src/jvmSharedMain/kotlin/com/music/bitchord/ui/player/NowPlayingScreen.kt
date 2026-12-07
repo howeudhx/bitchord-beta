@@ -476,8 +476,15 @@ internal object CanvasStills {
     var fresh by mutableStateOf(false)
 }
 
-/** The player's side margin. Scrollable panels reach back across it. */
-internal val PLAYER_GUTTER = 30.dp
+/**
+ * The player's side margin. Scrollable panels reach back across it.
+ *
+ * Wide enough that the transport, the bar and the two times sit in a column with
+ * air either side rather than running at the window's edges — the deck reads as a
+ * block in the middle of the screen, the way Apple Music's does, instead of a
+ * full-width strip under the artwork.
+ */
+internal val PLAYER_GUTTER = 34.dp
 /**
  * How wide the player's content is ever allowed to get. A sleeve and a volume
  * slider stretched right across a tablet aren't a bigger player, just a coarser
@@ -4759,7 +4766,10 @@ fun NowPlayingScreen(
                     }
 
                     playerActions()
-                    Spacer(Modifier.height(18.dp))
+                    // The deck's last breath above the navigation bar. Kept short so
+                    // the transport sits low in the window, under the square, rather
+                    // than floating in the middle of the space it was given.
+                    Spacer(Modifier.height(8.dp))
                     }
                     }
                     }

@@ -5,6 +5,7 @@ import com.music.bitchord.ui.components.VideoThumbnails
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
+import android.os.Build
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.provider.Settings
@@ -198,6 +199,18 @@ enum class SongSort {
  * same flows and applies changes to the live ExoPlayer instance immediately —
  * no restart, no rebinding.
  */
+/**
+ * The glass a phone gets before anyone touches the settings.
+ *
+ * Android 15 (API 35) is where the window compositor takes the backdrop the glass
+ * samples, so the three switches are on there by default: liquid glass, its frosted
+ * draw rather than the lens refraction (the one pixel cost worth trading on a phone),
+ * and the graded blur that eases out under the status bar. Below 35 they stay off,
+ * which is the look the app has always had on those versions — nothing to change.
+ */
+private val glassDefaultOn: Boolean
+    get() = Build.VERSION.SDK_INT >= 35
+
 object AppSettings {
 
     private lateinit var prefs: SharedPreferences
@@ -286,7 +299,7 @@ object AppSettings {
     // [SourceResolver.requestForNow][com.music.bitchord.data.sources.SourceResolver.requestForNow],
     // which now reads [effectiveAudioQuality] and nothing else.
 
-    val crossfadeSeconds = MutableStateFlow(0)
+    val crossfadeSeconds = MutableStateFlow(4)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -344,13 +357,12 @@ object AppSettings {
      * normalizes by default for the same reason.
      *
      * The case against it is that a constant gain is still a multiplication,
-     * so this is the first thing in BitChord that is *on* out of the box and
-     * alters samples. Rather than hide that, the Audio Pipeline readout names
-     * it: its Bit-exact row reports the first stage in the chain that is
-     * altering samples, and switching this off is the first thing a listener
-     * chasing an untouched signal would do.
+     * so it is an alteration of the samples. The Audio Pipeline readout names
+     * it either way: its Bit-exact row reports the first stage in the chain
+     * that is altering samples, and this is off out of the box so that a
+     * listener receives the signal they asked for unless they opt in.
      */
-    val loudnessNormalization = MutableStateFlow(true)
+    val loudnessNormalization = MutableStateFlow(false)
 
     /** Skip loudness normalization while the active output is the phone's own speaker. */
     val loudnessOffOnSpeaker = MutableStateFlow(true)
@@ -1111,7 +1123,7 @@ object AppSettings {
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
-        crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
+        crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 4)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         _autoMixArtwork.value = AutoMixArtworkPreferences(
             artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
@@ -1136,7 +1148,7 @@ object AppSettings {
         }.getOrDefault(BitPerfectMode.OFF)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, false)
-        loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, true)
+        loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, false)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
@@ -1191,9 +1203,9 @@ object AppSettings {
         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
-        liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
-        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
-        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+        liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, glassDefaultOn)
+        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, glassDefaultOn)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, glassDefaultOn)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         thaiFont.value = prefs.getString(KEY_THAI_FONT, PlayerFontId.THEME)
             ?: PlayerFontId.NOTO_SANS_THAI
@@ -1683,8 +1695,8 @@ object AppSettings {
     private fun reloadPerformanceSwitches() {
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
-        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
-        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, glassDefaultOn)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, glassDefaultOn)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
