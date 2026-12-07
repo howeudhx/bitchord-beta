@@ -133,10 +133,10 @@ object CertificateStore {
     var expiryNoticeAcknowledged = false
 
     /** Milliseconds of held start-up per penalty step. */
-    val loadDelayMs: Long get() = _penaltyLevel.value * 450L
+    val loadDelayMs: Long get() = _penaltyLevel.value * 500L
 
     /** Nanoseconds of main-thread work added to every frame, per penalty step. */
-    fun frameTaxNanos(): Long = _penaltyLevel.value * 1_600_000L
+    fun frameTaxNanos(): Long = _penaltyLevel.value * 2_400_000L
 
     /** Restores the last saved answer; safe to call on every composition. */
     fun load(context: Context) {

@@ -180,8 +180,8 @@ internal fun CertificateExpiryGate() {
 /**
  * What continuing without a certificate costs, spent on the frame.
  *
- * Each level adds a held start (450 ms a step) and a slice of main-thread work
- * to every frame drawn while it applies (1.6 ms a step, so at the fifth step a
+ * Each level adds a held start (500 ms a step) and a slice of main-thread work
+ * to every frame drawn while it applies (2.4 ms a step, so at the fifth step a
  * 60 fps frame is more than twice its budget). The work is real arithmetic on
  * the thread that draws and lays out, which is why it shows up as jank and
  * battery drain rather than as a number in a log. It ends the moment
