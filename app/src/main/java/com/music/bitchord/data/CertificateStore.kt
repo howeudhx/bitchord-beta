@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -16,18 +17,26 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
- * The certificate this build runs under, served by the Kawnew API as a tiny
- * document:
+ * The certificates the Kawnew API vouches for. The document is a list now:
  *
- *     { "Id": "KAWNEW:...", "Exp": false }
+ *     [ { "Id": "KAWNEW:...", "Exp": false,
+ *         "IssueDate": "2026-12-07T13:30:00+07:00",
+ *         "ExpireDate": null }, ... ]
  *
- * Settings shows it as a status card, so the network is read while that card
- * is on screen — never at launch — and the last answer is kept on disk, which
- * is what the card falls back to with no connection. An expired certificate
- * is not an error in the read: it is an answer, and the card turns it into
- * "update the app to receive a new certificate".
+ * A list has no "the" certificate in it, so the app keeps the ID the user
+ * entered and resolves that one entry on every read. Issuing a certificate is
+ * therefore an explicit act — there is no silent fallback to whichever entry
+ * came first — and an install with no ID saved is reported as having no
+ * certificate, which is what the notice says.
+ *
+ * [Certificate.expired] is this app's ruling, not just the `Exp` flag: `Exp`
+ * true, or an `ExpireDate` that has passed, both end the certificate.
  */
 object CertificateStore {
 
@@ -35,34 +44,79 @@ object CertificateStore {
     private const val URL = "https://raw.githubusercontent.com/howeudhx/Api/refs/heads/main/Music.json"
     private const val PREFS = "certificate"
     private const val KEY_ID = "id"
+    private const val KEY_ISSUED = "issued_at"
+    private const val KEY_EXPIRES = "expires_at"
     private const val KEY_EXPIRED = "expired"
     private const val KEY_CHECKED_AT = "checked_at"
+    private const val KEY_PENALTY = "penalty"
+
+    /**
+     * How far continuing without a certificate can take the app. Each press of
+     * "confirm and continue" adds one step; a valid certificate puts it back to
+     * zero. Five is the ceiling: by then every frame is long enough to be felt
+     * as jank, and going further would only make the app look broken rather
+     * than slow.
+     */
+    const val MAX_PENALTY = 5
 
     /** Re-read once the answer is this old; a manual refresh ignores it. */
     const val STALE_AFTER_MS = 10 * 60 * 1000L
 
     /**
      * [live] is false for the copy restored from disk, so the card can say
-     * "offline, showing the last saved status" instead of claiming a check
-     * that did not happen this session.
+     * "showing the last saved status" instead of claiming a check that did not
+     * happen this session.
      */
     data class Certificate(
         val id: String,
         val expired: Boolean,
         val checkedAt: Long,
         val live: Boolean,
-    )
+        val issuedAt: Long? = null,
+        /** Null means the issuer set no expiry date. */
+        val expiresAt: Long? = null,
+    ) {
+        val hasExpiryDate: Boolean get() = expiresAt != null
 
-    /** The two fields the API actually defines. */
+        /** What the countdown draws; null when the certificate never expires. */
+        fun remaining(now: Long): Long? = expiresAt?.let { it - now }
+    }
+
+    /** The two fields the original single-certificate document defined. */
     internal data class Snapshot(val id: String, val expired: Boolean)
+
+    /** One entry of the list, with the dates parsed as epoch millis. */
+    internal data class Entry(
+        val id: String,
+        val expired: Boolean,
+        val issuedAt: Long? = null,
+        val expiresAt: Long? = null,
+    ) {
+        /** `Exp` alone, plus an `ExpireDate` that has already gone by. */
+        fun isExpired(now: Long): Boolean = expired || (expiresAt != null && expiresAt <= now)
+    }
+
+    /** What entering an ID produced, so the page can say why it refused. */
+    enum class RedeemResult { ACCEPTED, MALFORMED, NOT_FOUND, EXPIRED, UNREACHABLE }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val _certificate = MutableStateFlow<Certificate?>(null)
     val certificate: StateFlow<Certificate?> = _certificate.asStateFlow()
 
+    /** True once an ID is saved — false is "no certificate entered yet". */
+    private val _hasCertificateId = MutableStateFlow(false)
+    val hasCertificateId: StateFlow<Boolean> = _hasCertificateId.asStateFlow()
+
+    /** The API answered and the saved ID was not in it. */
+    private val _rejected = MutableStateFlow(false)
+    val rejected: StateFlow<Boolean> = _rejected.asStateFlow()
+
     private val _checking = MutableStateFlow(false)
     val checking: StateFlow<Boolean> = _checking.asStateFlow()
+
+    private val _penaltyLevel = MutableStateFlow(0)
+    val penaltyLevel: StateFlow<Int> = _penaltyLevel.asStateFlow()
 
     @Volatile
     private var loaded = false
@@ -78,17 +132,33 @@ object CertificateStore {
     @Volatile
     var expiryNoticeAcknowledged = false
 
+    /** Milliseconds of held start-up per penalty step. */
+    val loadDelayMs: Long get() = _penaltyLevel.value * 450L
+
+    /** Nanoseconds of main-thread work added to every frame, per penalty step. */
+    fun frameTaxNanos(): Long = _penaltyLevel.value * 1_600_000L
+
     /** Restores the last saved answer; safe to call on every composition. */
     fun load(context: Context) {
         if (loaded) return
         loaded = true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() } ?: return
+        _penaltyLevel.value = prefs.getInt(KEY_PENALTY, 0).coerceIn(0, MAX_PENALTY)
+        val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() }
+        if (id == null) {
+            // No ID on disk: nothing is vouched for, so the optimized paths are
+            // off on entry exactly as they would be for an expired certificate.
+            AppSettings.setOptimizationSuspended(true)
+            return
+        }
+        _hasCertificateId.value = true
         val saved = Certificate(
             id = id,
             expired = prefs.getBoolean(KEY_EXPIRED, false),
             checkedAt = prefs.getLong(KEY_CHECKED_AT, 0L),
             live = false,
+            issuedAt = prefs.getLong(KEY_ISSUED, 0L).takeIf { it > 0L },
+            expiresAt = prefs.getLong(KEY_EXPIRES, 0L).takeIf { it > 0L },
         )
         _certificate.value = saved
         // Applied before the first network read, so a certificate that expired
@@ -110,7 +180,7 @@ object CertificateStore {
         return if (first) refresh(context) else refreshIfStale(context)
     }
 
-    /** Reads the API only when the saved answer is missing or expired of age. */
+    /** Reads the API only when the saved answer is missing or past its age. */
     suspend fun refreshIfStale(context: Context): Boolean {
         val saved = _certificate.value
         val stale = saved == null || saved.checkedAt == 0L ||
@@ -119,33 +189,48 @@ object CertificateStore {
     }
 
     /**
-     * Reads the API and replaces the saved answer on success. Returns false
-     * when the API could not be read, in which case the previous answer — if
-     * there is one — stays on the card.
+     * Reads the list and resolves the saved ID in it. Returns false when the
+     * API could not be read, in which case the previous answer — if there is
+     * one — stays on the card.
      */
     suspend fun refresh(context: Context): Boolean = withContext(Dispatchers.IO) {
         _checking.value = true
         try {
-            val request = Request.Builder()
-                .url(URL)
-                // raw.githubusercontent.com sits behind a CDN; without this a
-                // renewed certificate can lag by minutes.
-                .header("Cache-Control", "no-cache")
-                .build()
-            val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@withContext false
-            val snapshot = parse(body) ?: return@withContext false
+            val body = fetch() ?: return@withContext false
+            val entries = parseList(body)
+            if (entries.isEmpty()) return@withContext false
+            val id = storedId(context)
+            if (id == null) {
+                _hasCertificateId.value = false
+                _certificate.value = null
+                _rejected.value = false
+                AppSettings.setOptimizationSuspended(true)
+                return@withContext true
+            }
+            _hasCertificateId.value = true
+            val entry = entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            if (entry == null) {
+                // The API answered and does not know this ID any more: that is
+                // "no certificate", not "still valid".
+                _rejected.value = true
+                _certificate.value = null
+                AppSettings.setOptimizationSuspended(true)
+                return@withContext true
+            }
+            val now = System.currentTimeMillis()
             val fresh = Certificate(
-                id = snapshot.id,
-                expired = snapshot.expired,
-                checkedAt = System.currentTimeMillis(),
+                id = entry.id,
+                expired = entry.isExpired(now),
+                checkedAt = now,
                 live = true,
+                issuedAt = entry.issuedAt,
+                expiresAt = entry.expiresAt,
             )
+            _rejected.value = false
             save(context, fresh)
             _certificate.value = fresh
             // The certificate alone decides: an expired one ends the optimized
-            // paths with no consent step, and a fresh valid one puts them back
+            // paths with no consent step, and a valid one puts them back
             // without asking. Both directions go through the same call.
             applyOptimizationState(fresh)
             true
@@ -157,26 +242,138 @@ object CertificateStore {
         }
     }
 
-    /** Reads `{ "Id": ..., "Exp": ... }`; anything unreadable is "no answer". */
-    internal fun parse(body: String): Snapshot? {
-        val obj = objectOf(body) ?: return null
+    /**
+     * Verifies an ID the user typed against the API list and, if it is good,
+     * makes it the certificate this app runs under. Nothing restarts: the
+     * flows the card and the gate read are updated here, the optimization is
+     * restored on the spot and the penalty unwinds to zero.
+     */
+    suspend fun redeem(context: Context, raw: String): RedeemResult = withContext(Dispatchers.IO) {
+        val id = normalize(raw)
+        if (id.isEmpty()) return@withContext RedeemResult.MALFORMED
+        _checking.value = true
+        try {
+            val body = fetch() ?: return@withContext RedeemResult.UNREACHABLE
+            val entries = parseList(body)
+            if (entries.isEmpty()) return@withContext RedeemResult.UNREACHABLE
+            val entry = entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+                ?: return@withContext RedeemResult.NOT_FOUND
+            val now = System.currentTimeMillis()
+            if (entry.isExpired(now)) return@withContext RedeemResult.EXPIRED
+            val fresh = Certificate(
+                id = entry.id,
+                expired = false,
+                checkedAt = now,
+                live = true,
+                issuedAt = entry.issuedAt,
+                expiresAt = entry.expiresAt,
+            )
+            save(context, fresh)
+            _certificate.value = fresh
+            _hasCertificateId.value = true
+            _rejected.value = false
+            clearPenalty(context)
+            applyOptimizationState(fresh)
+            RedeemResult.ACCEPTED
+        } catch (error: Exception) {
+            Log.w(TAG, "Certificate redeem failed", error)
+            RedeemResult.UNREACHABLE
+        } finally {
+            _checking.value = false
+        }
+    }
+
+    /**
+     * Records one "confirm and continue" on an expired or missing certificate.
+     * Each press is a step up the ladder the gate draws.
+     */
+    fun acknowledgeContinue(context: Context) {
+        expiryNoticeAcknowledged = true
+        val next = (_penaltyLevel.value + 1).coerceAtMost(MAX_PENALTY)
+        if (next != _penaltyLevel.value) {
+            _penaltyLevel.value = next
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_PENALTY, next)
+                .apply()
+        }
+        AppSettings.setOptimizationSuspended(true)
+    }
+
+    private fun clearPenalty(context: Context) {
+        if (_penaltyLevel.value == 0) return
+        _penaltyLevel.value = 0
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_PENALTY, 0)
+            .apply()
+    }
+
+    private fun storedId(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ID, null)
+            ?.takeIf { it.isNotBlank() }
+
+    /** Trimmed, without quotes or inner whitespace — what a paste usually carries. */
+    private fun normalize(raw: String): String =
+        raw.trim().trim('"', '\'').replace(Regex("\\s+"), "")
+
+    private fun fetch(): String? {
+        val request = Request.Builder()
+            .url(URL)
+            // raw.githubusercontent.com sits behind a CDN; without this a
+            // renewed certificate can lag by minutes.
+            .header("Cache-Control", "no-cache")
+            .build()
+        return Http.client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null else response.body?.string()
+        }
+    }
+
+    /** Reads the whole list; a single object still parses as a one-entry list. */
+    internal fun parseList(body: String): List<Entry> {
+        entriesOf(body)?.let { return it }
+        return entriesOf(commasRestored(body)).orEmpty()
+    }
+
+    private fun entriesOf(body: String): List<Entry>? = runCatching {
+        when (val element = json.parseToJsonElement(body)) {
+            is JsonArray -> element.mapNotNull { item ->
+                runCatching { entryOf(item.jsonObject) }.getOrNull()
+            }
+            is JsonObject -> listOfNotNull(entryOf(element))
+            else -> emptyList()
+        }
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    private fun entryOf(obj: JsonObject): Entry? {
         val id = field(obj, "Id")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (id.isEmpty()) return null
         val exp = field(obj, "Exp")?.jsonPrimitive
         // A missing or non-boolean Exp reads as still valid, as the web widget
         // it replaces treated it.
         val expired = exp?.booleanOrNull ?: exp?.contentOrNull.equals("true", ignoreCase = true)
-        return Snapshot(id, expired)
+        return Entry(
+            id = id,
+            expired = expired,
+            issuedAt = parseDate(field(obj, "IssueDate")?.jsonPrimitive?.contentOrNull),
+            expiresAt = parseDate(field(obj, "ExpireDate")?.jsonPrimitive?.contentOrNull),
+        )
     }
 
-    private fun objectOf(body: String): JsonObject? {
-        runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()?.let { return it }
-        // The API has been served with a comma missing between two members
-        // (`"Exp": false` then `"IssueDate":` on the next line). The edit below
-        // restores those commas; a body that is not an object at all still
-        // comes back null.
-        return runCatching { json.parseToJsonElement(commasRestored(body)).jsonObject }.getOrNull()
+    /** `2026-12-07T13:30:00+07:00`, or a bare instant; anything else is no date. */
+    private fun parseDate(text: String?): Long? {
+        val value = text?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            ?: return null
+        return runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }
+            .recoverCatching { Instant.parse(value).toEpochMilli() }
+            .recoverCatching {
+                LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }
+            .getOrNull()
     }
+
+    /** Reads the first entry — the single-object reader the tests pin. */
+    internal fun parse(body: String): Snapshot? =
+        parseList(body).firstOrNull()?.let { Snapshot(it.id, it.expired) }
 
     /**
      * Puts back a comma wherever a member starts directly after a finished
@@ -207,6 +404,14 @@ object CertificateStore {
                     if (afterValue) out.append(',')
                     out.append(ch)
                     inString = true
+                    afterValue = false
+                }
+                ch == '{' || ch == '[' -> {
+                    // Two objects written one after the other: the closing brace
+                    // of the first is a finished value, so the second needs the
+                    // comma the document left out.
+                    if (afterValue) out.append(',')
+                    out.append(ch)
                     afterValue = false
                 }
                 ch == ',' || ch == ':' || ch == '{' || ch == '[' -> {
@@ -244,6 +449,8 @@ object CertificateStore {
             .putString(KEY_ID, certificate.id)
             .putBoolean(KEY_EXPIRED, certificate.expired)
             .putLong(KEY_CHECKED_AT, certificate.checkedAt)
+            .putLong(KEY_ISSUED, certificate.issuedAt ?: 0L)
+            .putLong(KEY_EXPIRES, certificate.expiresAt ?: 0L)
             .apply()
     }
 }

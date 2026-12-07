@@ -174,6 +174,7 @@ import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.CertificateExpiryGate
+import com.music.bitchord.ui.screens.CertificateFrameTax
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -506,6 +507,9 @@ class MainActivity : AppCompatActivity() {
                 // certificate is read on every entry and the expired notice
                 // appears on its own, before the user goes looking for it.
                 CertificateExpiryGate()
+                // Paid by whatever is on screen, and drawn over it: the held
+                // start and the per-frame tax that a missing certificate buys.
+                CertificateFrameTax()
                 }
             }
         }

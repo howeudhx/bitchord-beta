@@ -1521,7 +1521,7 @@
     <string name="certificate_expired_body">Certificate expired — update the app to receive a new certificate</string>
     <string name="certificate_update_action">Update app</string>
     <string name="certificate_expired_dialog_title">Certificate expired</string>
-    <string name="certificate_expired_dialog_body">This certificate has expired, so the optimized paths have ended. Update the app for a new certificate — they come back on the next check. Reading the terms explains what continuing without one means.</string>
+    <string name="certificate_expired_dialog_body">This certificate has expired, so the optimized paths have ended. Enter a new ID under Settings › Certificate and they come back as soon as it is accepted. Every confirm without one makes the app a step slower.</string>
     <string name="certificate_update_app">Update app</string>
     <string name="certificate_id">Certificate ID</string>
     <string name="certificate_no_id">No certificate yet</string>
@@ -1550,4 +1550,27 @@
     <string name="certificate_terms_accept">Accept</string>
     <string name="certificate_raw_mode_title">Optimization ended</string>
     <string name="certificate_raw_mode_body">No valid certificate — running unoptimized until you update</string>
+
+    <string name="certificate_confirm_continue">Confirm and continue</string>
+    <string name="certificate_missing_title">No certificate</string>
+    <string name="certificate_missing_body">No certificate ID has been entered yet, so this build runs unoptimized. Enter one under Settings › Certificate. Continuing without one adds a step of slowdown every time.</string>
+    <string name="certificate_enter_title">Enter certificate</string>
+    <string name="certificate_enter_body">Paste the ID this certificate was issued under. It is checked against the issuer list before it is saved.</string>
+    <string name="certificate_enter_label">Certificate ID</string>
+    <string name="certificate_paste">Paste</string>
+    <string name="certificate_enter_confirm">Confirm</string>
+    <string name="certificate_enter_ok">Certificate accepted. Optimization is back on, no restart needed.</string>
+    <string name="certificate_enter_malformed">Enter a certificate ID first.</string>
+    <string name="certificate_enter_not_found">That ID is not on the issuer list.</string>
+    <string name="certificate_enter_expired">That certificate has already expired.</string>
+    <string name="certificate_enter_unreachable">Could not reach the certificate API. Try again.</string>
+    <string name="certificate_no_expiry">No expiry date</string>
+    <string name="certificate_expires_on">Expires %1$s</string>
+    <string name="certificate_unit_days">DAYS</string>
+    <string name="certificate_unit_hours">HRS</string>
+    <string name="certificate_unit_minutes">MIN</string>
+    <string name="certificate_unit_seconds">SEC</string>
+    <string name="certificate_slow_title">Slowed without a certificate</string>
+    <string name="certificate_slow_body">Step %1$d of %2$d. Each confirm adds one; a valid certificate clears it.</string>
+    <string name="certificate_hold_message">Preparing…</string>
 </resources>

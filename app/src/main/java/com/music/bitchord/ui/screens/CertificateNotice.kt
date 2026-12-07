@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ import com.music.bitchord.data.CertificateStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,15 +72,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The one place the expired-certificate notice lives. It is mounted once, next
- * to the app root, so the notice is a property of the app rather than of the
- * Settings page: the certificate is read on entry, and if the answer is
- * "expired" the notice appears without the user having to go looking for it.
+ * The one place the certificate notice lives. It is mounted once, next to the
+ * app root, so the notice is a property of the app rather than of the Settings
+ * page: the certificate is read on entry, and an expired or missing one is
+ * reported without the user having to go looking for it.
  *
- * Dismissing the notice is not a decision — it is not consent. Continuing
- * without a certificate needs the terms read to the end, the box ticked and
- * the accept button pressed, in that order, and it can be requested from
- * Settings as well as from the notice itself.
+ * The notice carries a single action, "confirm and continue": continuing
+ * without a certificate is one tap, not a document to sign. What that tap
+ * costs is [CertificateFrameTax] — each press adds a step, and the app stays a
+ * step slower until a valid certificate is entered again.
  */
 @Composable
 internal fun CertificateExpiryGate() {
@@ -87,6 +91,8 @@ internal fun CertificateExpiryGate() {
     // last run shows the notice straight away instead of after the network.
     remember(context) { CertificateStore.load(context) }
     val certificate by CertificateStore.certificate.collectAsStateWithLifecycle()
+    val hasCertificateId by CertificateStore.hasCertificateId.collectAsStateWithLifecycle()
+    val rejected by CertificateStore.rejected.collectAsStateWithLifecycle()
     val termsRequested by CertificateNotice.termsRequested.collectAsStateWithLifecycle()
     var noticeAcknowledged by rememberSaveable { mutableStateOf(CertificateStore.expiryNoticeAcknowledged) }
 
@@ -105,38 +111,49 @@ internal fun CertificateExpiryGate() {
     }
 
     val expired = certificate?.expired == true
-    if (expired && !noticeAcknowledged) {
+    // No ID saved, or the saved one is no longer in the API's list: either way
+    // nothing is vouched for, and the notice says so in those words.
+    val missing = !hasCertificateId || (certificate == null && rejected)
+    if ((expired || missing) && !noticeAcknowledged) {
         AlertDialog(
             onDismissRequest = {
+                // Reading it and moving on adds no step: only the button does.
                 noticeAcknowledged = true
                 CertificateStore.expiryNoticeAcknowledged = true
             },
-            title = { Text(stringResource(R.string.certificate_expired_dialog_title)) },
-            text = { Text(stringResource(R.string.certificate_expired_dialog_body)) },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = {
-                        noticeAcknowledged = true
-                        CertificateStore.expiryNoticeAcknowledged = true
-                        CertificateNotice.requestTerms()
-                    }) {
-                        Text(stringResource(R.string.certificate_continue_anyway))
-                    }
-                    TextButton(onClick = {
-                        noticeAcknowledged = true
-                        CertificateStore.expiryNoticeAcknowledged = true
-                        openReleases(context)
-                    }) {
-                        Text(stringResource(R.string.certificate_update_app))
-                    }
-                }
+            title = {
+                Text(
+                    stringResource(
+                        if (missing) {
+                            R.string.certificate_missing_title
+                        } else {
+                            R.string.certificate_expired_dialog_title
+                        },
+                    ),
+                )
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    noticeAcknowledged = true
-                    CertificateStore.expiryNoticeAcknowledged = true
-                }) {
-                    Text(stringResource(R.string.later))
+            text = {
+                Text(
+                    stringResource(
+                        if (missing) {
+                            R.string.certificate_missing_body
+                        } else {
+                            R.string.certificate_expired_dialog_body
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        noticeAcknowledged = true
+                        // The press is the step: the level goes up here and
+                        // [CertificateFrameTax] picks it up on the next frame.
+                        CertificateStore.acknowledgeContinue(context)
+                    },
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(stringResource(R.string.certificate_confirm_continue))
                 }
             },
         )
@@ -157,6 +174,90 @@ internal fun CertificateExpiryGate() {
             },
             onDismiss = { CertificateNotice.dismissTerms() },
         )
+    }
+}
+
+/**
+ * What continuing without a certificate costs, spent on the frame.
+ *
+ * Each level adds a held start (450 ms a step) and a slice of main-thread work
+ * to every frame drawn while it applies (1.6 ms a step, so at the fifth step a
+ * 60 fps frame is more than twice its budget). The work is real arithmetic on
+ * the thread that draws and lays out, which is why it shows up as jank and
+ * battery drain rather than as a number in a log. It ends the moment
+ * [CertificateStore.redeem] accepts an ID — nothing here is stored on that
+ * path, the level simply drops back to zero.
+ *
+ * Mounted directly above the app root so the tax is paid by whatever is on
+ * screen, not just by the player.
+ */
+@Composable
+internal fun CertificateFrameTax() {
+    val level by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
+    var holding by remember { mutableStateOf(false) }
+
+    LaunchedEffect(level) {
+        if (level <= 0) {
+            holding = false
+            return@LaunchedEffect
+        }
+        // The start is held as the level changes too, so the press that earned
+        // this step is felt immediately rather than on the next launch.
+        holding = true
+        delay(CertificateStore.loadDelayMs)
+        holding = false
+    }
+
+    if (holding) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(28.dp),
+                )
+                Spacer(Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.certificate_hold_message),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (level > 0) {
+        LaunchedEffect(level) {
+            val tax = CertificateStore.frameTaxNanos()
+            // Frame callbacks keep arriving while one is outstanding, so this
+            // loop sustains itself and slows every animation on screen.
+            while (true) {
+                withFrameNanos { }
+                CertificateTax.burn(tax)
+            }
+        }
+    }
+}
+
+/**
+ * The burn itself. The result is written to a field so the work cannot be
+ * optimised away, and the loop is bounded by the clock rather than by a count,
+ * so the same slice arrives on a fast and a slow phone.
+ */
+private object CertificateTax {
+    @Volatile
+    private var sink = 0.0
+
+    fun burn(nanos: Long) {
+        if (nanos <= 0L) return
+        val end = System.nanoTime() + nanos
+        var acc = sink
+        while (System.nanoTime() < end) acc += kotlin.math.sqrt(acc + 1.0)
+        sink = acc
     }
 }
 

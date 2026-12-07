@@ -5,33 +5,60 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
@@ -39,8 +66,11 @@ import com.music.bitchord.data.CertificateStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * The certificate this build runs under, as a card on the Settings page. It is
@@ -62,6 +92,8 @@ internal fun CertificateGroup() {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var offline by rememberSaveable { mutableStateOf(false) }
     val suspended by AppSettings.optimizationSuspended.collectAsStateWithLifecycle()
+    val penalty by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
+    var entryOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         CertificateStore.load(context)
@@ -116,6 +148,35 @@ internal fun CertificateGroup() {
                 )
             },
         )
+        // The countdown is drawn before the details are opened: how long is
+        // left is the thing a person opens this page to see.
+        if (cert != null) {
+            RowDivider()
+            CertificateCountdown(certificate = cert)
+        }
+        RowDivider()
+        SettingsRow(
+            icon = SfIcons.Key,
+            title = stringResource(R.string.certificate_enter_title),
+            subtitle = cert?.id?.takeIf { it.isNotBlank() } ?: stringResource(R.string.certificate_missing_title),
+            onClick = { entryOpen = true },
+            trailing = {
+                Icon(
+                    imageVector = SfIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+        if (penalty > 0) {
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Warning,
+                title = stringResource(R.string.certificate_slow_title),
+                subtitle = stringResource(R.string.certificate_slow_body, penalty, CertificateStore.MAX_PENALTY),
+            )
+        }
         // The expired row is the standing version of the notice: tapping it is
         // the same trip to the update as the dialog's button.
         if (cert != null && cert.expired) {
@@ -231,6 +292,9 @@ internal fun CertificateGroup() {
             )
         }
     }
+    if (entryOpen) {
+        CertificateEntryDialog(onDismiss = { entryOpen = false })
+    }
 }
 
 @Composable
@@ -269,4 +333,261 @@ internal fun openReleases(context: Context) {
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
+}
+
+/**
+ * The time left on the certificate, ticking once a second.
+ *
+ * Four unit blocks — days, hours, minutes, seconds — each sliding its new value
+ * in from below on the change, so the seconds read as motion rather than as a
+ * number that rewrites itself, and a bar under them that empties as the
+ * certificate is used up. An issuer that set no expiry date gets one line
+ * saying so and no timer: there is nothing to count down.
+ */
+@Composable
+private fun CertificateCountdown(certificate: CertificateStore.Certificate) {
+    val expiresAt = certificate.expiresAt
+    if (expiresAt == null) {
+        Text(
+            text = stringResource(R.string.certificate_no_expiry),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ROW_INSET, vertical = 14.dp),
+        )
+        return
+    }
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(expiresAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val remaining = (expiresAt - now).coerceAtLeast(0L)
+    val total = remember(expiresAt, certificate.issuedAt) {
+        (expiresAt - (certificate.issuedAt ?: (expiresAt - 1L))).coerceAtLeast(1L)
+    }
+    val fraction by animateFloatAsState(
+        targetValue = (remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 900, easing = LinearEasing),
+        label = "certificateRemaining",
+    )
+    // A day left is the point at which the number stops being trivia.
+    val urgent = remaining <= 24L * 60 * 60 * 1000
+    val color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    val days = remaining / 86_400_000L
+    val hours = remaining % 86_400_000L / 3_600_000L
+    val minutes = remaining % 3_600_000L / 60_000L
+    val seconds = remaining % 60_000L / 1000L
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CountdownUnit(days, stringResource(R.string.certificate_unit_days), color, Modifier.weight(1f))
+            CountdownColon(color)
+            CountdownUnit(hours, stringResource(R.string.certificate_unit_hours), color, Modifier.weight(1f))
+            CountdownColon(color)
+            CountdownUnit(minutes, stringResource(R.string.certificate_unit_minutes), color, Modifier.weight(1f))
+            CountdownColon(color)
+            CountdownUnit(seconds, stringResource(R.string.certificate_unit_seconds), color, Modifier.weight(1f))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(color),
+            )
+        }
+        Text(
+            text = stringResource(R.string.certificate_expires_on, formatCertificateDate(expiresAt)),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CountdownUnit(value: Long, label: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (slideInVertically { height -> height } + fadeIn()) togetherWith
+                    (slideOutVertically { height -> -height } + fadeOut())
+            },
+            label = "countdown",
+        ) { shown ->
+            Text(
+                text = shown.toString().padStart(2, '0'),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CountdownColon(color: Color) {
+    Text(
+        text = ":",
+        style = MaterialTheme.typography.titleLarge,
+        color = color.copy(alpha = 0.5f),
+        modifier = Modifier.padding(bottom = 16.dp),
+    )
+}
+
+/** The expiry date in the phone's own format; the digits above are the rest. */
+private fun formatCertificateDate(epochMillis: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        .format(Date(epochMillis))
+
+/**
+ * Where a certificate ID is entered.
+ *
+ * The ID is checked against the API list by [CertificateStore.redeem] — the
+ * list is the authority, so a typo is refused here rather than saved and
+ * puzzled over later — and on success the store applies it on the spot: the
+ * optimization comes back, the penalty drops to zero and the countdown appears,
+ * with no restart, because the card and the gate read the same flows.
+ */
+@Composable
+private fun CertificateEntryDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<CertificateStore.RedeemResult?>(null) }
+
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(0.92f),
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.certificate_enter_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.certificate_enter_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        result = null
+                    },
+                    label = { Text(stringResource(R.string.certificate_enter_label)) },
+                    placeholder = { Text("KAWNEW:…") },
+                    singleLine = false,
+                    minLines = 2,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            clipboard.getText()?.text?.let {
+                                text = it
+                                result = null
+                            }
+                        },
+                        enabled = !busy,
+                    ) {
+                        Text(stringResource(R.string.certificate_paste))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss, enabled = !busy) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                result = CertificateStore.redeem(context, text)
+                                busy = false
+                            }
+                        },
+                        enabled = !busy && text.isNotBlank(),
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text(stringResource(R.string.certificate_enter_confirm))
+                        }
+                    }
+                }
+                val message = result?.let { redeemMessage(it) }
+                if (message != null) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (result == CertificateStore.RedeemResult.ACCEPTED) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun redeemMessage(result: CertificateStore.RedeemResult): String = when (result) {
+    CertificateStore.RedeemResult.ACCEPTED -> stringResource(R.string.certificate_enter_ok)
+    CertificateStore.RedeemResult.MALFORMED -> stringResource(R.string.certificate_enter_malformed)
+    CertificateStore.RedeemResult.NOT_FOUND -> stringResource(R.string.certificate_enter_not_found)
+    CertificateStore.RedeemResult.EXPIRED -> stringResource(R.string.certificate_enter_expired)
+    CertificateStore.RedeemResult.UNREACHABLE -> stringResource(R.string.certificate_enter_unreachable)
 }
