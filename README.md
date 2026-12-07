@@ -154,3 +154,13 @@ BitChord is an independent, community-driven third-party audio player and client
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
 
 </div>
+
+---
+
+<div align="center">
+
+<h1>Beta builds</h1>
+
+Beta APKs for sideloading (they install beside the released app) are published under [Releases](https://github.com/howeudhx/bitchord-beta/releases).
+
+</div>
