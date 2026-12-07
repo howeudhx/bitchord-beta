@@ -500,20 +500,21 @@ private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
 private val FULL_TURN = (2 * PI).toFloat()
 
 /**
- * The shortest gap between two frames of the ambient drift.
+ * The shortest gap between two frames of the ambient drift: 30 a second.
  *
- * It sits just under one frame of a 60Hz display, so a phone running at 60 draws
- * the drift on every frame it gets, while a faster panel — which the
- * high-performance setting pins to 90 or 120 — draws it every other frame
- * instead of every frame. At 120 that is an even 60, at 90 an even 45.
+ * The drift is an eight-second orbit of four blobs behind a 64dp blur, so a
+ * pixel changes by a fraction of its own smeared edge between one display
+ * frame and the next — at 60 or 120 the mesh, and everything standing on it,
+ * was redrawn two to four times for a change nobody could see. This is the
+ * most expensive continuous thing the player does, and half of it was for
+ * nothing. 30 is still twice the rate a slow orbit needs to read as motion.
  *
  * What that saves is not just this canvas: each glass surface standing on the
  * player re-records its backdrop whenever the picture behind it moves, and every
  * one of those records re-reads and re-blurs this layer. Half the updates is
- * half of the glass traffic on the busiest screen in the app, for a background
- * so soft and so slow that the extra frames were never visible.
+ * half of the glass traffic on the busiest screen in the app.
  */
-private const val AMBIENT_TICK_NANOS = 13_000_000L
+private const val AMBIENT_TICK_NANOS = 33_000_000L
 
 /**
  * The player's four mesh colours for [bitmap], for surfaces that draw the mesh

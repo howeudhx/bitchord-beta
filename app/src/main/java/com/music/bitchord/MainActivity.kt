@@ -5010,6 +5010,20 @@ private fun BitChordApp(
                     onDispose { }
                 }
                 val playerMenuHaze = remember { HazeState() }
+                // On only while the held panel is up, plus the tail of its exit:
+                // the panel keeps the last item it was given and plays its way
+                // out after the caller has dropped it, and its blur fades with
+                // it. Sampled by nothing else over the player (see the source's
+                // gate below).
+                var playerHeldFrost by remember { mutableStateOf(false) }
+                LaunchedEffect(menuFromPlayer, songActions, songMenuOrigin) {
+                    if (menuFromPlayer && songActions != null && songMenuOrigin != null) {
+                        playerHeldFrost = true
+                    } else if (playerHeldFrost) {
+                        delay(PLAYER_HELD_FROST_TAIL_MS)
+                        playerHeldFrost = false
+                    }
+                }
                 Box(
                     Modifier
                         // Where the app is holding the player, if it is — see
@@ -5064,7 +5078,22 @@ private fun BitChordApp(
                                 .snapshotBackdropSource(playerBackdrop)
                             else -> Modifier.snapshotBackdropSource(playerBackdrop)
                         }.then(
-                            if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
+                            // Haze 1.3.1 records its whole source subtree into a
+                            // graphics layer on every frame anything inside it
+                            // draws, whether a receiver samples it or not. With
+                            // the player up that doubled the cost of every moving
+                            // frame — the dismiss drag, the menu spring, every
+                            // lyric scroll all redrew the entire player twice. So
+                            // the source exists only while the one panel that
+                            // samples it is on screen: the held panel. The ⋯
+                            // menu blurs the backdrop still instead, and reads
+                            // here are free — this scope already recomposes on
+                            // menu open and close for the release effect above.
+                            if (reduceDynamicBlur || !playerHeldFrost) {
+                                Modifier
+                            } else {
+                                Modifier.hazeSource(playerMenuHaze)
+                            },
                         ),
                     ) {
                         CompositionLocalProvider(LocalPlayerDock provides activeDock) {
@@ -6594,6 +6623,13 @@ private val PLAYER_PULL_FLING_VELOCITY = 400.dp
 
 /** M3's own scrim strength, which the player's dim stands in for. */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
+
+/**
+ * How long the player keeps a haze source for the held panel after the caller
+ * has dropped the item: the panel's own exit (230ms of spring) still fades a
+ * blur that needs it.
+ */
+private const val PLAYER_HELD_FROST_TAIL_MS = 280L
 
 /**
  * [content] in a recompose scope of its own, so state read inside it
