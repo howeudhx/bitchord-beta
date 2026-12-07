@@ -2,6 +2,9 @@ package com.music.bitchord.ui.components
 
 import com.music.bitchord.R
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +47,10 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -898,11 +905,21 @@ internal fun AlertScaffold(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ALERT_CORNER)
+    // Alerts arrive the way the rest of the app moves — the dim comes up and the
+    // card settles a hair out of it — instead of being switched on. Both are read
+    // in the draw phase, so the entrance costs no recomposition, and Compose's
+    // own duration scale keeps the system "remove animations" setting in charge.
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .drawBehind {
+                drawRect(SCRIM_COLOR.copy(alpha = SCRIM_COLOR.alpha * entrance.value))
+            }
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -913,6 +930,15 @@ internal fun AlertScaffold(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .graphicsLayer {
+                    val arrived = entrance.value
+                    alpha = arrived
+                    val settle = 0.92f + 0.08f * arrived
+                    scaleX = settle
+                    scaleY = settle
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    translationY = (1f - arrived) * 10.dp.toPx()
+                }
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {

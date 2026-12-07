@@ -606,6 +606,11 @@ private fun RefreshPuck(refreshing: Boolean, pullFraction: () -> Float, modifier
     if (!refreshing && !pulling) return
 
     val travel = with(LocalDensity.current) { (PUCK_REST + PUCK_SIZE).toPx() }
+    // The puck is the bottom bar's material in miniature: the same glass, so a
+    // pull reads as one of the app's own surfaces and not a stock spinner
+    // dropped over the page. Below the glass API it keeps the plain puck.
+    val glass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val arcColor = if (glass) glassContentColor() else MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .layout { measurable, constraints ->
@@ -627,16 +632,23 @@ private fun RefreshPuck(refreshing: Boolean, pullFraction: () -> Float, modifier
                     translationY = travel * eased - PUCK_SIZE.toPx()
                     alpha = (f * 3f).coerceAtMost(1f)
                 }
-                .shadow(6.dp, CircleShape)
                 .size(PUCK_SIZE)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                .then(
+                    if (glass) {
+                        Modifier.liquidGlass(CircleShape)
+                    } else {
+                        Modifier
+                            .shadow(6.dp, CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val indicatorModifier = Modifier.size(22.dp)
             if (refreshing) {
                 CircularProgressIndicator(
                     modifier = indicatorModifier,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = arcColor,
                     strokeWidth = 2.5.dp,
                     strokeCap = StrokeCap.Round,
                 )
@@ -646,7 +658,7 @@ private fun RefreshPuck(refreshing: Boolean, pullFraction: () -> Float, modifier
                     modifier = indicatorModifier.graphicsLayer {
                         rotationZ = currentFraction().coerceIn(0f, 2f) * 180f
                     },
-                    color = MaterialTheme.colorScheme.primary,
+                    color = arcColor,
                     trackColor = Color.Transparent,
                     strokeWidth = 2.5.dp,
                     strokeCap = StrokeCap.Round,

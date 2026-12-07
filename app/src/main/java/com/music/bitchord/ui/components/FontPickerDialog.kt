@@ -3,6 +3,9 @@ package com.music.bitchord.ui.components
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,6 +84,12 @@ fun FontPickerDialog(
     val uploaded by AppSettings.uploadedFonts.collectAsStateWithLifecycle()
     val selected = if (thai) thaiFont else latinFont
     val shape = RoundedCornerShape(ALERT_CORNER)
+    // Same entrance as the alerts: the dim comes up and the card settles a hair
+    // out of it, read in the draw phase so it costs no recomposition.
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+    }
 
     // Copy first, then select: the document URI is only readable while the
     // picker's grant stands, and a font the lyrics draw with has to outlive it.
@@ -111,7 +124,9 @@ fun FontPickerDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SCRIM_COLOR)
+            .drawBehind {
+                drawRect(SCRIM_COLOR.copy(alpha = SCRIM_COLOR.alpha * entrance.value))
+            }
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -122,6 +137,15 @@ fun FontPickerDialog(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .graphicsLayer {
+                    val arrived = entrance.value
+                    alpha = arrived
+                    val settle = 0.92f + 0.08f * arrived
+                    scaleX = settle
+                    scaleY = settle
+                    translationY = (1f - arrived) * 10.dp.toPx()
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {

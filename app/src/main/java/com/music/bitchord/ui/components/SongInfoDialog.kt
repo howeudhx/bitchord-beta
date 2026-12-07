@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,9 +60,25 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // The window opens with the platform's own fade; the card settles out of
+        // it like every other alert, so the pop does not snap in over the player.
+        // Read in the draw phase: the entrance costs no recomposition.
+        val entrance = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            entrance.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+        }
         Column(
             Modifier
                 .width(ALERT_WIDTH)
+                .graphicsLayer {
+                    val arrived = entrance.value
+                    alpha = arrived
+                    val settle = 0.92f + 0.08f * arrived
+                    scaleX = settle
+                    scaleY = settle
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    translationY = (1f - arrived) * 10.dp.toPx()
+                }
                 .clip(RoundedCornerShape(ALERT_CORNER))
                 .background(MaterialTheme.colorScheme.surface),
         ) {

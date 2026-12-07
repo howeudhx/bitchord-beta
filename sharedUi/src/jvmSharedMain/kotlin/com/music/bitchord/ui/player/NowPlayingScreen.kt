@@ -577,6 +577,13 @@ private var lastHeroSettled = false
  */
 private const val DOCK_FADE_LEAD = 0.15f
 
+/**
+ * How far into the opening the handle above the artwork is drawn at full
+ * strength. Earlier than the sheet reaches it, so it reads as coming up with
+ * the tap that opened the player rather than with the last of the slide.
+ */
+private const val DOCK_STRIP_ENTRY = 0.4f
+
 /** The least the faded player is drawn at while docking — see the player's fade. */
 private const val DOCK_FADE_FLOOR = 1f / 255f
 
@@ -587,6 +594,31 @@ private const val DOCK_FADE_FLOOR = 1f / 255f
  * fields rather than state, because nothing should recompose or re-lay out for
  * them — the sheet's offset already drives every frame that reads them.
  */
+/**
+ * Which way the sheet is travelling, from its open fraction alone.
+ *
+ * The handle sits at the very top of the sheet's content, so on the opening
+ * spring it is the last thing to reach its place — it read as appearing once
+ * the player had finished opening, on the slow tail of the spring. Knowing the
+ * direction lets it be held at the window's top from the tap that opens the
+ * player, and still travel out with the sheet when it closes.
+ *
+ * Plain fields, not state: every frame of the trip already draws.
+ */
+private class DockTravel {
+    private var last = Float.NaN
+    private var rising = true
+    fun rising(fraction: Float): Boolean {
+        // A draw block can run more than once for one frame, so only a new
+        // fraction is allowed to decide the direction.
+        if (fraction != last) {
+            rising = last.isNaN() || fraction > last
+            last = fraction
+        }
+        return rising
+    }
+}
+
 private class DockFrame {
     /**
      * Where the player sits on screen with the sheet fully open. State, the
@@ -2133,6 +2165,7 @@ fun NowPlayingScreen(
         }
     }
     val dockFrame = remember { DockFrame() }
+    val dockTravel = remember { DockTravel() }
     // 1 with the player fully open, falling to 0 as the sheet reaches the mini
     // player. Held at 1 — the player exactly as it always was — with no dock,
     // no cover to dock into, or before the sheet's first placement has told
@@ -3255,7 +3288,19 @@ fun NowPlayingScreen(
                                 }
                                 .width(38.dp)
                                 .height(5.dp)
-                                .graphicsLayer { alpha = spotifyChromeAlpha }
+                                .graphicsLayer {
+                                    val open = dockT()
+                                    // Held at the window's top for the whole of the
+                                    // opening tap rather than crawling in with the
+                                    // last of the sheet's spring, and faded in on the
+                                    // way so it is there with the tap; on the close
+                                    // it rides out with the sheet as it always did.
+                                    val rising = dockTravel.rising(open)
+                                    val offset = if (rising) (dock?.offset() ?: 0f).coerceAtLeast(0f) else 0f
+                                    translationY = -offset
+                                    alpha = spotifyChromeAlpha *
+                                        (if (rising) (open / DOCK_STRIP_ENTRY).coerceIn(0f, 1f) else 1f)
+                                }
                                 .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
                                 .clip(RoundedCornerShape(3.dp))
                                 .additiveChrome(LocalPlayerChrome.current)
