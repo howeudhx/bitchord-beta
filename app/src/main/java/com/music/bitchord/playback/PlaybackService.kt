@@ -8798,21 +8798,53 @@ class PlaybackService : MediaLibraryService() {
             }
             withContext(Dispatchers.Main) {
                 serviceLyrics = lines
+                // Restarted, not just refreshed: the ticker was idling out of
+                // the way while there was nothing to show, and it has to pick
+                // up this track's line times from now rather than twenty
+                // seconds from now.
                 if (player?.isPlaying == true) {
-                    updateLyricSubtitle()
+                    startLyricsTicker()
                 }
             }
         }
     }
 
     private fun startLyricsTicker() {
-        if (lyricsTickerJob?.isActive == true) return
+        // Cancelled and restarted rather than reused: every caller is a state
+        // change, and a pending sleep from the previous one has to go — with no
+        // lyric line ahead the loop is asleep for [LYRIC_TICK_IDLE_MS], and a
+        // reused job would show the new track's first line that much late.
+        lyricsTickerJob?.cancel()
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
                 updateLyricSubtitle()
-                delay(500L)
+                delay(nextLyricTickMs())
             }
         }
+    }
+
+    /**
+     * How long until the lock-screen line can next be different.
+     *
+     * The line only ever changes at a lyric's own timestamp, so the distance to
+     * that timestamp is the whole answer: a fixed half-second beat woke the
+     * main thread twice a second, for hours, to find nothing most of the time.
+     * Waking on the boundary instead is both cheaper — about one wake every
+     * three seconds on sung lyrics — and closer to the audio: a line lands on
+     * its time rather than up to half a second after it.
+     *
+     * With nothing to show the subtitle is the artist, which cannot change
+     * until the track does, so the loop idles far out of the way; a track
+     * change stops and restarts the ticker.
+     */
+    private fun nextLyricTickMs(): Long {
+        val exoPlayer = player ?: return LYRIC_TICK_IDLE_MS
+        if (!AppSettings.syncedLyrics.value) return LYRIC_TICK_IDLE_MS
+        val lines = serviceLyrics ?: return LYRIC_TICK_IDLE_MS
+        val pos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
+        val next = lines.firstOrNull { it.timeMs > pos } ?: return LYRIC_TICK_IDLE_MS
+        return (next.timeMs - pos + LYRIC_TICK_SLACK_MS)
+            .coerceIn(LYRIC_TICK_MIN_MS, LYRIC_TICK_MAX_MS)
     }
 
     private fun stopLyricsTicker() {
@@ -10565,6 +10597,18 @@ class PlaybackService : MediaLibraryService() {
 
         /** How often played-seconds are sampled off the player. */
         const val PROGRESS_SAMPLE_MS = 5_000L
+
+        /** The soonest the lyric ticker will wake again, so a dense line cannot spin. */
+        const val LYRIC_TICK_MIN_MS = 150L
+
+        /** The latest it will sleep, so a seek or a clock change is never far off. */
+        const val LYRIC_TICK_MAX_MS = 8_000L
+
+        /** Land just after the line's timestamp rather than a frame before it. */
+        const val LYRIC_TICK_SLACK_MS = 24L
+
+        /** With no line ahead the subtitle cannot change: sleep out of the way. */
+        const val LYRIC_TICK_IDLE_MS = 20_000L
 
         /** How often [driveDirectWindow] checks whether the next track's window has opened. */
         const val DIRECT_WINDOW_STEP_MS = 500L

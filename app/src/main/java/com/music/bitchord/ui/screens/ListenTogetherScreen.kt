@@ -944,8 +944,13 @@ private fun NowPlayingInTheParty(state: ListenTogether.State) {
     var positionMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(state.playback.seq, state.playback.isPlaying) {
+        // Read, then advance on the clock only while the party is playing. A
+        // paused party's position does not move, and the server's next update
+        // arrives with a new [seq], which restarts this anyway — so the paused
+        // screen used to wake four times a second to draw the same number.
         while (true) {
             positionMs = ListenTogether.partyPositionMs() ?: 0L
+            if (!state.playback.isPlaying) break
             delay(250)
         }
     }
