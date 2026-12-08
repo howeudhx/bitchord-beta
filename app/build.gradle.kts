@@ -142,9 +142,14 @@ android {
             dimension = "env"
             applicationId = "com.dev.bitchord"
             // Carries the beta number so the launcher makes clear which install
-            // this is: the beta lives beside the shipped package, and "BitChord
-            // Dev" next to "BitChord" is a coin toss on a home screen.
-            resValue("string", "app_name", "BitChord $betaSuffix")
+            // this is: the beta lives beside the shipped package, and "Lœrka
+            // beta" next to "Lœrka" is a coin toss on a home screen. A release
+            // carries the short brand alone, as the shipped package's label does.
+            resValue(
+                "string",
+                "app_name",
+                if (betaSuffix.isEmpty()) "Lœrka" else "Lœrka Music $betaSuffix",
+            )
         }
         create("prod") {
             dimension = "env"
