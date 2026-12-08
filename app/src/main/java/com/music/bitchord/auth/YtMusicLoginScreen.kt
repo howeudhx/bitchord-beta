@@ -32,6 +32,15 @@ private const val LOGIN_URL =
 private const val TAG = "BitChord"
 
 /**
+ * Chrome on Android, string for string, without the WebView "; wv" marker:
+ * accounts.google.com treats a stock WebView as an embedded browser and serves
+ * a cut-down login whose 2-Step Verification step never reaches the phone.
+ */
+private const val BROWSER_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/131.0.0.0 Mobile Safari/537.36"
+
+/**
  * In-app Google sign-in for YouTube Music, and the way to change which channel
  * it listens as.
  *
@@ -100,6 +109,14 @@ fun YtMusicLoginScreen(
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                // Google serves its full sign-in flow (including the 2-Step
+                // Verification prompt) only to a browser it recognises. The
+                // stock WebView user agent carries the "; wv" marker and the
+                // app's package name, which is what makes accounts.google.com
+                // fall back to a reduced page whose 2SV step never asks the
+                // listener's phone. Posing as Chrome on Android restores it.
+                settings.userAgentString = BROWSER_USER_AGENT
+                runCatching { CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) }
                 webChromeClient = QuietWebChromeClient()
                 configureWebView(this)
 

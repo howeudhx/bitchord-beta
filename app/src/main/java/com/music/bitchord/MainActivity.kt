@@ -5749,6 +5749,16 @@ private fun BitChordApp(
             var captureFailed by remember(mode) { mutableStateOf(false) }
             var pageReady by remember(mode) { mutableStateOf(false) }
             var confirmingProfile by remember(mode) { mutableStateOf(false) }
+            // Signing in asks nothing: the first page that comes up signed in
+            // is taken as the session, so nobody has to tap a confirm step
+            // before the app opens. Switching channels still asks, because
+            // the identity on the page is the thing being chosen there.
+            var autoCaptured by remember(mode) { mutableStateOf(false) }
+            // The music page can land a moment before its cookies are flushed,
+            // so an automatic take that finds nothing is retried twice rather
+            // than dropping the listener onto a confirm step.
+            var autoRetries by remember(mode) { mutableIntStateOf(0) }
+            val autoScope = rememberCoroutineScope()
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
@@ -5806,10 +5816,29 @@ private fun BitChordApp(
                             googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
                         } else null,
                         captureRequest = captureRequest,
-                        onPageReady = { pageReady = it },
+                        onPageReady = { ready ->
+                            pageReady = ready
+                            if (ready && mode == WebSessionMode.SIGN_IN && !autoCaptured) {
+                                autoCaptured = true
+                                captureFailed = false
+                                confirmingProfile = true
+                                captureRequest++
+                            }
+                        },
                         onCaptureUnavailable = {
                             confirmingProfile = false
-                            captureFailed = true
+                            if (mode == WebSessionMode.SIGN_IN && autoRetries < 2) {
+                                autoRetries++
+                                autoScope.launch {
+                                    delay(1200)
+                                    if (webSession == mode) {
+                                        confirmingProfile = true
+                                        captureRequest++
+                                    }
+                                }
+                            } else {
+                                captureFailed = true
+                            }
                         },
                         onCaptured = { session ->
                             viewModel.onWebSession(session, mode) { accepted ->
@@ -5818,7 +5847,7 @@ private fun BitChordApp(
                                     webSession = null
                                     if (mode == WebSessionMode.SIGN_IN) {
                                         navigator.clear()
-                                        selectedTab = TAB_LIBRARY
+                                        selectedTab = TAB_HOME
                                     }
                                 } else {
                                     captureFailed = true

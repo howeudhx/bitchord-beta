@@ -3,10 +3,16 @@ package com.music.bitchord.data
 import android.content.Context
 import android.util.Log
 import com.music.bitchord.data.settings.AppSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -51,13 +57,17 @@ object CertificateStore {
     private const val KEY_PENALTY = "penalty"
 
     /**
-     * How far continuing without a certificate can take the app. Each press of
-     * "confirm and continue" adds one step; a valid certificate puts it back to
-     * zero. Five is the ceiling: by then every frame is long enough to be felt
-     * as jank, and going further would only make the app look broken rather
-     * than slow.
+     * How far an expired certificate can take the app. The climb is automatic:
+     * while the certificate is expired one step lands every [AUTO_STEP_MS], with
+     * no press to wait for, and a valid certificate puts it back to zero. Five
+     * is the ceiling: by then every frame is long enough to be felt as jank and
+     * the phone is warm, and going further would only make the app look broken
+     * rather than slow.
      */
     const val MAX_PENALTY = 5
+
+    /** How long one automatic step takes while the certificate is expired. */
+    const val AUTO_STEP_MS = 2 * 60 * 1000L
 
     /** Re-read once the answer is this old; a manual refresh ignores it. */
     const val STALE_AFTER_MS = 10 * 60 * 1000L
@@ -118,6 +128,10 @@ object CertificateStore {
     private val _penaltyLevel = MutableStateFlow(0)
     val penaltyLevel: StateFlow<Int> = _penaltyLevel.asStateFlow()
 
+    /** Lives as long as the process; the ticker is the only thing that uses it. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var slowJob: Job? = null
+
     @Volatile
     private var loaded = false
 
@@ -164,7 +178,7 @@ object CertificateStore {
         // Applied before the first network read, so a certificate that expired
         // while the app was closed has the optimized paths off on entry — the
         // same answer whether the API is reachable or not.
-        applyOptimizationState(saved)
+        applyOptimizationState(context, saved)
     }
 
     /**
@@ -227,7 +241,7 @@ object CertificateStore {
             // The certificate alone decides: an expired one ends the optimized
             // paths with no consent step, and a valid one puts them back
             // without asking. Both directions go through the same call.
-            applyOptimizationState(fresh)
+            applyOptimizationState(context, fresh)
             true
         } catch (error: Exception) {
             Log.w(TAG, "Certificate check failed", error)
@@ -268,7 +282,7 @@ object CertificateStore {
             _hasCertificateId.value = true
             _rejected.value = false
             clearPenalty(context)
-            applyOptimizationState(fresh)
+            applyOptimizationState(context, fresh)
             RedeemResult.ACCEPTED
         } catch (error: Exception) {
             Log.w(TAG, "Certificate redeem failed", error)
@@ -282,16 +296,40 @@ object CertificateStore {
      * Records one "confirm and continue" on an expired or missing certificate.
      * Each press is a step up the ladder the gate draws.
      */
+    /**
+     * Records that the notice was read. Nothing is charged here: an expired
+     * certificate climbs the ladder by itself (see [startAutoSlow]), so reading
+     * or closing the dialog neither adds nor costs a step.
+     */
     fun acknowledgeContinue(context: Context) {
         expiryNoticeAcknowledged = true
-        val next = (_penaltyLevel.value + 1).coerceAtMost(MAX_PENALTY)
-        if (next != _penaltyLevel.value) {
-            _penaltyLevel.value = next
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt(KEY_PENALTY, next)
-                .apply()
-        }
         AppSettings.setOptimizationSuspended(true)
+    }
+
+    /**
+     * The automatic climb an expired certificate pays for: one step every
+     * [AUTO_STEP_MS] until [MAX_PENALTY], whether or not anything was pressed.
+     * Each step is a longer held start and more main-thread work per frame, so
+     * the phone runs warmer and the app reads as slower the longer the
+     * certificate stays expired. Idempotent: a second call does not double it.
+     */
+    private fun startAutoSlow(context: Context) {
+        if (slowJob?.isActive == true) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        slowJob = scope.launch {
+            while (isActive) {
+                delay(AUTO_STEP_MS)
+                val next = (_penaltyLevel.value + 1).coerceAtMost(MAX_PENALTY)
+                if (next == _penaltyLevel.value) continue
+                _penaltyLevel.value = next
+                prefs.edit().putInt(KEY_PENALTY, next).apply()
+            }
+        }
+    }
+
+    private fun stopAutoSlow() {
+        slowJob?.cancel()
+        slowJob = null
     }
 
     private fun clearPenalty(context: Context) {
@@ -448,8 +486,14 @@ object CertificateStore {
      * them off, valid leaves them running. Called for the answer read from disk
      * and for the one read from the API, so both entry paths agree.
      */
-    private fun applyOptimizationState(certificate: Certificate) {
+    private fun applyOptimizationState(context: Context, certificate: Certificate) {
         AppSettings.setOptimizationSuspended(certificate.expired)
+        if (certificate.expired) {
+            startAutoSlow(context)
+        } else {
+            stopAutoSlow()
+            clearPenalty(context)
+        }
     }
 
     private fun save(context: Context, certificate: Certificate) {

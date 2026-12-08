@@ -1687,7 +1687,11 @@ object AppSettings {
     private fun applyUnoptimizedSwitches() {
         reduceDynamicBlur.value = false
         disableBlendEffects.value = false
-        glassPerformance.value = false
+        // Glass performance is not forced off with the rest: it only decides
+        // how the glass is drawn, the listener sets it themselves, and turning
+        // it back on here is what made the switch refuse to stay where they put
+        // it. Restored from what they saved, like [reloadPerformanceSwitches].
+        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, glassDefaultOn)
         progressiveBlur.value = true
         lyricsBlur.value = true
         animatedCanvas.value = true
@@ -1844,8 +1848,13 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LIQUID_GLASS, value).apply()
     }
 
+    /**
+     * The cheaper glass draw is the listener's choice of how their glass looks,
+     * not one of the paths the certificate vouches for, so it stays settable
+     * while the certificate is expired. [applyUnoptimizedSwitches] restores what
+     * they picked there instead of forcing the expensive variant back on.
+     */
     fun setGlassPerformance(value: Boolean) {
-        if (expiredBlocks(value)) return
         glassPerformance.value = value
         prefs.edit().putBoolean(KEY_GLASS_PERFORMANCE, value).apply()
     }

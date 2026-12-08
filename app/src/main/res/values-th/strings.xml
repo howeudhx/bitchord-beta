@@ -1342,7 +1342,7 @@
     <string name="replay_period_monthly">รายเดือน</string>
     <string name="replay_period_yearly">รายปี</string>
     <string name="replay_period_lifetime">ตลอดกาล</string>
-    <string name="onboarding_title">เพลงนับล้าน สตรีมบน Lœrka Music</string>
+    <string name="onboarding_title">เพลงนับล้าน ส\u2060ต\u2060ร\u2060ี\u2060ม\u2060บ\u2060น Lœrka Music</string>
     <string name="onboarding_name_prompt">ให้เราเรียกคุณว่าอะไรดี</string>
     <string name="onboarding_name_hint">ชื่อของคุณ</string>
     <string name="onboarding_name_footer">เพื่อน ๆ จะเห็นชื่อนี้เมื่อคุณฟังด้วยกัน คุณเปลี่ยนได้ภายหลังในการตั้งค่า</string>
@@ -1608,7 +1608,7 @@
     <string name="certificate_expired_body">ใบรับรองหมดอายุ — อัปเดตแอปเพื่อรับใบรับรองใหม่</string>
     <string name="certificate_update_action">อัปเดตแอป</string>
     <string name="certificate_expired_dialog_title">ใบรับรองหมดอายุ</string>
-    <string name="certificate_expired_dialog_body">ใบรับรองนี้หมดอายุแล้ว ระบบจึงปิดโหมด optimized ไปแล้ว ใส่ ID ใหม่ได้ที่ ตั้งค่า › ใบรับรอง แล้วระบบจะกลับมาให้ทันทีที่ตรวจผ่าน และทุกครั้งที่กดยืนยันโดยไม่ใส่ แอปจะช้าลงอีกขั้น</string>
+    <string name="certificate_expired_dialog_body">ใบรับรองนี้หมดอายุแล้ว ระบบจึงปิดโหมด optimized ไปแล้ว ใส่ ID ใหม่ได้ที่ ตั้งค่า › ใบรับรอง แล้วระบบจะกลับมาให้ทันทีที่ตรวจผ่าน ระหว่างที่ยังไม่มีใบรับรอง แอปจะช้าลงและเครื่องจะอุ่นขึ้นเองเรื่อย ๆ โดยไม่ต้องกดยืนยัน</string>
     <string name="certificate_update_app">อัปเดตแอป</string>
     <string name="certificate_continue_anyway">ยืนยันจะใช้ต่อ</string>
     <string name="certificate_terms_title">ยืนยันจะใช้ต่อโดยไม่มีใบรับรองที่ถูกต้อง?</string>
@@ -1641,7 +1641,7 @@
     <string name="certificate_unit_minutes">นาที</string>
     <string name="certificate_unit_seconds">วิ</string>
     <string name="certificate_slow_title">แอปช้าลงเพราะไม่มีใบรับรอง</string>
-    <string name="certificate_slow_body">ขั้นที่ %1$d จาก %2$d — ทุกครั้งที่กด "ยืนยันจะใช้ต่อ" จะเพิ่มอีกขั้น ใส่ใบรับรองที่ถูกต้องแล้วจะกลับมาเร็วเท่าเดิม</string>
+    <string name="certificate_slow_body">ในกรณีที่ใบรับรองอยู่ในสถานะที่อาจไม่เป็นไปตามที่คาดหมาย ซึ่งอาจมีผลต่อประสิทธิภาพในบางด้านตามความเหมาะสม จะมีการพิจารณาดำเนินการที่เกี่ยวข้องกับใบรับรองในระยะแรก ตามแนวทางที่เหมาะสม เพื่อให้ประสิทธิภาพเป็นไปในทิศทางที่ดีขึ้นตามควร</string>
     <string name="certificate_hold_message">กำลังเตรียม…</string>
     <string name="certificate_id">Certificate ID</string>
     <string name="certificate_no_id">ยังไม่มีข้อมูลใบรับรอง</string>

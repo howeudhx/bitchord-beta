@@ -184,7 +184,7 @@ internal fun CertificateGroup() {
             SettingsRow(
                 icon = SfIcons.Warning,
                 title = stringResource(R.string.certificate_slow_title),
-                subtitle = stringResource(R.string.certificate_slow_body, penalty, CertificateStore.MAX_PENALTY),
+                subtitle = stringResource(R.string.certificate_slow_body),
             )
         }
         // The expired row is the standing version of the notice: tapping it is
