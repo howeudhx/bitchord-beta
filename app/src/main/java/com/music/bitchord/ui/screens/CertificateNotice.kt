@@ -94,6 +94,7 @@ internal fun CertificateExpiryGate() {
     val rejected by CertificateStore.rejected.collectAsStateWithLifecycle()
     val termsRequested by CertificateNotice.termsRequested.collectAsStateWithLifecycle()
     var noticeAcknowledged by rememberSaveable { mutableStateOf(CertificateStore.expiryNoticeAcknowledged) }
+    var updateNotice by rememberSaveable { mutableStateOf(false) }
 
     // Every entry checks the certificate: the first resume of a run always
     // reads the API, and a return from the background re-reads once the saved
@@ -109,7 +110,9 @@ internal fun CertificateExpiryGate() {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val expired = certificate?.expired == true
+    // Time decides, not only the `Exp` flag: a certificate whose date has gone
+    // by since the last read is over, even with the network away.
+    val expired = certificate?.isExpired(System.currentTimeMillis()) == true
     // The API answered and no longer knows the saved ID: nothing is vouched
     // for, and the notice says so in those words. A device with no ID of its
     // own is not missing anything — it runs on the free list's first entry.
@@ -170,10 +173,16 @@ internal fun CertificateExpiryGate() {
             },
             onUpdate = {
                 CertificateNotice.dismissTerms()
-                openReleases(context)
+                // No browser jump from here: the notice names where the build
+                // comes from, and opening GitHub is the user's own next tap.
+                updateNotice = true
             },
             onDismiss = { CertificateNotice.dismissTerms() },
         )
+    }
+
+    if (updateNotice) {
+        UpdateNoticeDialog(onDismiss = { updateNotice = false })
     }
 }
 

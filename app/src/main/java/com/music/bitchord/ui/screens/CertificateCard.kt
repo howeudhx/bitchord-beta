@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -91,6 +92,7 @@ internal fun CertificateGroup() {
     val checking by CertificateStore.checking.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     var offline by rememberSaveable { mutableStateOf(false) }
+    var updateNotice by rememberSaveable { mutableStateOf(false) }
     val suspended by AppSettings.optimizationSuspended.collectAsStateWithLifecycle()
     val penalty by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
     val hasOwnId by CertificateStore.hasCertificateId.collectAsStateWithLifecycle()
@@ -109,7 +111,7 @@ internal fun CertificateGroup() {
     }
 
     val cert = certificate
-    val expired = cert?.expired == true
+    val expired = cert?.isExpired(System.currentTimeMillis()) == true
     val statusColor = if (expired || suspended) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val statusText = when {
         suspended -> stringResource(R.string.certificate_raw_mode_title)
@@ -137,6 +139,9 @@ internal fun CertificateGroup() {
             } else {
                 stringResource(R.string.certificate_status_line, statusText, stringResource(R.string.certificate_secure))
             },
+            // The expired explanation is a paragraph: clamping it cut the sentence
+            // that says what to do about it, so this row shows all of it.
+            subtitleMaxLines = Int.MAX_VALUE,
             onClick = { expanded = !expanded },
             trailing = {
                 Icon(
@@ -189,12 +194,12 @@ internal fun CertificateGroup() {
         }
         // The expired row is the standing version of the notice: tapping it is
         // the same trip to the update as the dialog's button.
-        if (cert != null && cert.expired) {
+        if (cert != null && expired) {
             RowDivider()
             SettingsRow(
                 icon = SfIcons.ErrorOutline,
                 title = stringResource(R.string.certificate_update_action),
-                onClick = { openReleases(context) },
+                onClick = { updateNotice = true },
                 trailing = {
                     Icon(
                         imageVector = SfIcons.ChevronRight,
@@ -305,6 +310,9 @@ internal fun CertificateGroup() {
     if (entryOpen) {
         CertificateEntryDialog(onDismiss = { entryOpen = false })
     }
+    if (updateNotice) {
+        UpdateNoticeDialog(onDismiss = { updateNotice = false })
+    }
 }
 
 @Composable
@@ -329,6 +337,43 @@ private fun CertificatePill(text: String, color: Color) {
             color = color,
         )
     }
+}
+
+/**
+ * Says where the update actually comes from before anything leaves the app:
+ * the developer builds the APK and uploads it to GitHub, so there is no store
+ * page to land on. Opening the releases page is the second, deliberate tap.
+ */
+@Composable
+internal fun UpdateNoticeDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val available = AppUpdateChecker.available.value
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.certificate_update_dialog_title)) },
+        text = {
+            Text(
+                if (available != null) {
+                    stringResource(R.string.certificate_update_dialog_body_build, available.version)
+                } else {
+                    stringResource(R.string.certificate_update_dialog_body)
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                openReleases(context)
+            }) {
+                Text(stringResource(R.string.certificate_update_dialog_open))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.certificate_update_dialog_close))
+            }
+        },
+    )
 }
 
 /**

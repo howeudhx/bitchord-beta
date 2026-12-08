@@ -1607,6 +1607,11 @@
     <string name="certificate_expired_title">หมดอายุ</string>
     <string name="certificate_expired_body">ใบรับรองหมดอายุ — อัปเดตแอปเพื่อรับใบรับรองใหม่</string>
     <string name="certificate_update_action">อัปเดตแอป</string>
+    <string name="certificate_update_dialog_title">อัปเดตแอป</string>
+    <string name="certificate_update_dialog_body">เวอร์ชันใหม่มาจากนักพัฒนาโดยตรง: Dev บิลด์เป็นไฟล์ APK แล้วอัปโหลดขึ้น GitHub ไม่ได้มาจาก Play Store ดาวน์โหลดแล้วติดตั้งทับได้เลย ข้อมูล เพลย์ลิสต์ และการตั้งค่ายังอยู่ครบ</string>
+    <string name="certificate_update_dialog_body_build">เวอร์ชัน %1$s พร้อมแล้วบน GitHub: Dev บิลด์เป็นไฟล์ APK แล้วอัปโหลดไว้ที่นั่น ไม่ได้มาจาก Play Store ดาวน์โหลดแล้วติดตั้งทับได้เลย ข้อมูลและเพลย์ลิสต์ยังอยู่ครบ</string>
+    <string name="certificate_update_dialog_open">เปิด GitHub</string>
+    <string name="certificate_update_dialog_close">ปิด</string>
     <string name="certificate_expired_dialog_title">ใบรับรองหมดอายุ</string>
     <string name="certificate_expired_dialog_body">ใบรับรองนี้หมดอายุแล้ว ระบบจึงปิดโหมด optimized ไปแล้ว ใส่ ID ใหม่ได้ที่ ตั้งค่า › ใบรับรอง แล้วระบบจะกลับมาให้ทันทีที่ตรวจผ่าน ระหว่างที่ยังไม่มีใบรับรอง แอปจะช้าลงและเครื่องจะอุ่นขึ้นเองเรื่อย ๆ โดยไม่ต้องกดยืนยัน</string>
     <string name="certificate_update_app">อัปเดตแอป</string>

@@ -1520,6 +1520,11 @@
     <string name="certificate_expired_title">Expired</string>
     <string name="certificate_expired_body">Certificate expired — update the app to receive a new certificate</string>
     <string name="certificate_update_action">Update app</string>
+    <string name="certificate_update_dialog_title">Update app</string>
+    <string name="certificate_update_dialog_body">New versions come straight from the developer: the dev builds the APK and uploads it to GitHub — there is no store listing. Download it and install over this one; your data, playlists and settings stay.</string>
+    <string name="certificate_update_dialog_body_build">Version %1$s is ready on GitHub: the dev builds the APK and uploads it there — no store listing. Download it and install over this one; your data and playlists stay.</string>
+    <string name="certificate_update_dialog_open">Open GitHub</string>
+    <string name="certificate_update_dialog_close">Close</string>
     <string name="certificate_expired_dialog_title">Certificate expired</string>
     <string name="certificate_expired_dialog_body">This certificate has expired, so the optimized paths have ended. Enter a new ID under Settings › Certificate and they come back as soon as it is accepted. While it stays without one the app slows and the phone warms up by itself, without a confirm.</string>
     <string name="certificate_update_app">Update app</string>

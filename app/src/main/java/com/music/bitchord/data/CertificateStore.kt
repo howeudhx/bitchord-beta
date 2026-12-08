@@ -90,6 +90,14 @@ object CertificateStore {
 
         /** What the countdown draws; null when the certificate never expires. */
         fun remaining(now: Long): Long? = expiresAt?.let { it - now }
+
+        /**
+         * The `Exp` ruling plus an `ExpireDate` that has gone by. Time decides
+         * this, not the last network answer: a certificate read as valid an
+         * hour ago is over the moment its date passes, whether or not the API
+         * can be reached again.
+         */
+        fun isExpired(now: Long): Boolean = expired || (expiresAt != null && expiresAt <= now)
     }
 
     /** The two fields the original single-certificate document defined. */
@@ -131,6 +139,7 @@ object CertificateStore {
     /** Lives as long as the process; the ticker is the only thing that uses it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var slowJob: Job? = null
+    private var expiryJob: Job? = null
 
     @Volatile
     private var loaded = false
@@ -177,8 +186,16 @@ object CertificateStore {
         _certificate.value = saved
         // Applied before the first network read, so a certificate that expired
         // while the app was closed has the optimized paths off on entry — the
-        // same answer whether the API is reachable or not.
-        applyOptimizationState(context, saved)
+        // same answer whether the API is reachable or not. The date is checked
+        // here too: a run that ended while the certificate was still valid has
+        // to come back expired, not sit on a ruling the clock has overtaken.
+        val current = if (saved.isExpired(System.currentTimeMillis())) saved.copy(expired = true) else saved
+        if (current !== saved) {
+            _certificate.value = current
+            save(context, current)
+        }
+        applyOptimizationState(context, current)
+        scheduleExpiry(context, current)
     }
 
     /**
@@ -196,6 +213,9 @@ object CertificateStore {
 
     /** Reads the API only when the saved answer is missing or past its age. */
     suspend fun refreshIfStale(context: Context): Boolean {
+        // Coming back from the background after the date passed is the common
+        // case the user sees: the card has to flip before any request is made.
+        if (expireIfDue(context)) return true
         val saved = _certificate.value
         val stale = saved == null || saved.checkedAt == 0L ||
             System.currentTimeMillis() - saved.checkedAt > STALE_AFTER_MS
@@ -221,6 +241,7 @@ object CertificateStore {
                 // that is "no certificate", not "still valid".
                 _rejected.value = true
                 _certificate.value = null
+                expiryJob?.cancel()
                 AppSettings.setOptimizationSuspended(true)
                 return@withContext true
             }
@@ -242,6 +263,7 @@ object CertificateStore {
             // paths with no consent step, and a valid one puts them back
             // without asking. Both directions go through the same call.
             applyOptimizationState(context, fresh)
+            scheduleExpiry(context, fresh)
             true
         } catch (error: Exception) {
             Log.w(TAG, "Certificate check failed", error)
@@ -283,6 +305,7 @@ object CertificateStore {
             _rejected.value = false
             clearPenalty(context)
             applyOptimizationState(context, fresh)
+            scheduleExpiry(context, fresh)
             RedeemResult.ACCEPTED
         } catch (error: Exception) {
             Log.w(TAG, "Certificate redeem failed", error)
@@ -480,6 +503,38 @@ object CertificateStore {
 
     private fun field(obj: JsonObject, name: String): JsonElement? =
         obj[name] ?: obj.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    /**
+     * Turns the saved certificate over to expired the moment its `ExpireDate`
+     * passes, without waiting for an API answer. Returns true when it flipped.
+     */
+    private fun expireIfDue(context: Context): Boolean {
+        val saved = _certificate.value ?: return false
+        val now = System.currentTimeMillis()
+        if (saved.expired || !saved.isExpired(now)) return false
+        val expired = saved.copy(expired = true)
+        _certificate.value = expired
+        // The free default is not written to disk; only an ID the user entered is.
+        if (_hasCertificateId.value) save(context, expired)
+        applyOptimizationState(context, expired)
+        return true
+    }
+
+    /**
+     * Flips a certificate the moment its date passes while the app is open, so
+     * the card, the gate and the optimized paths follow the clock with no
+     * request and no relaunch.
+     */
+    private fun scheduleExpiry(context: Context, certificate: Certificate) {
+        expiryJob?.cancel()
+        expiryJob = null
+        val expiresAt = certificate.expiresAt ?: return
+        if (certificate.isExpired(System.currentTimeMillis())) return
+        expiryJob = scope.launch {
+            delay(expiresAt - System.currentTimeMillis())
+            expireIfDue(context)
+        }
+    }
 
     /**
      * The one place the certificate decides the optimized paths: expired turns

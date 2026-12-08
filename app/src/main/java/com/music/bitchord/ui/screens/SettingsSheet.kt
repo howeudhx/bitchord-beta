@@ -2796,6 +2796,7 @@ internal fun SettingsRow(
     icon: ImageVector? = null,
     title: String,
     subtitle: String? = null,
+    subtitleMaxLines: Int = 5,
     subtitleContent: (@Composable () -> Unit)? = null,
     value: String? = null,
     badge: String? = null,
@@ -2853,7 +2854,7 @@ internal fun SettingsRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
+                    maxLines = subtitleMaxLines,
                 )
             }
         }

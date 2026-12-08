@@ -54,10 +54,10 @@ object AppUpdateChecker {
     private const val CACHE_SUBDIR = "updates"
 
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest"
+        "https://api.github.com/repos/howeudhx/bitchord-beta/releases/latest"
 
-    /** Opened by "update the app" before the in-app updater has a build ready. */
-    const val RELEASES_URL = "https://github.com/kushagrasinghx/BitChord/releases/latest"
+    /** Opened by "update the app" from the notice, where the dev's APK lives. */
+    const val RELEASES_URL = "https://github.com/howeudhx/bitchord-beta/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
 
