@@ -1560,6 +1560,13 @@
     <string name="certificate_missing_title">No certificate</string>
     <string name="certificate_missing_body">The certificate ID saved on this device is not on the issuer list any more, so nothing is vouched for. Enter a new ID under Settings › Certificate. Every confirm without one makes the app a step slower.</string>
     <string name="certificate_free_id">Free ID · %1$s</string>
+    <string name="certificate_saved_not_checked">Saved ID %1$s — not confirmed by the issuer list yet</string>
+    <string name="certificate_replace_title">Replace certificate</string>
+    <string name="certificate_replace_body">A valid certificate is installed, so there is nothing to fill in. Use this only to move to another ID.</string>
+    <string name="certificate_lapsed_days">Expired for %1$d days — the app gets slower every day, and listening ends on day 5.</string>
+    <string name="certificate_lock_title">Listening is off</string>
+    <string name="certificate_lock_body">The certificate has been expired for %1$d days. Enter a valid certificate to play music again.</string>
+    <string name="certificate_lock_action">Enter certificate</string>
     <string name="certificate_enter_title">Enter certificate</string>
     <string name="certificate_enter_body">Paste the ID this certificate was issued under. It is checked against the issuer list before it is saved.</string>
     <string name="certificate_enter_label">Certificate ID</string>

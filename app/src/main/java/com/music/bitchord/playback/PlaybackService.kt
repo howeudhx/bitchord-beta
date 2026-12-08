@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import com.music.bitchord.data.TelemetryProvenance
+import com.music.bitchord.data.CertificateStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -1003,6 +1004,14 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            // Nothing plays while the certificate is past its listening grace.
+            // Checked here rather than at the play buttons so a resume from the
+            // notification, a car, a watch or a headset key is caught the same
+            // way; the lock screen over the app is what explains it.
+            if (isPlaying && CertificateStore.isListeningLocked()) {
+                exoPlayer.pause()
+                return
+            }
             // The only number that describes what a listener actually
             // waits through. Every other timing in this app measures one
             // leg of getting a track started — a resolve, a client walk, an
@@ -1464,6 +1473,15 @@ class PlaybackService : MediaLibraryService() {
                 .apply { setSmallIcon(R.drawable.ic_notification_logo) },
         )
 
+        // The lapse reaches its fifth day while the app is open often enough to
+        // matter, so the running track is stopped from here rather than waiting
+        // for the next play. CertificateStore sleeps to the exact moment.
+        CertificateStore.load(this)
+        scope.launch {
+            CertificateStore.listeningLocked.collect { locked ->
+                if (locked) player?.pause()
+            }
+        }
         // Both the player screen and notification route their Shuffle command
         // here. Observe its state so either surface's icon follows the queue
         // edit once that single service-side transaction has completed.

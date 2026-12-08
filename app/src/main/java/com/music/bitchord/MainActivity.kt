@@ -176,6 +176,7 @@ import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.CertificateExpiryGate
 import com.music.bitchord.ui.screens.ServiceTermsGate
 import com.music.bitchord.ui.screens.CertificateFrameTax
+import com.music.bitchord.ui.screens.CertificateListeningGate
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -511,6 +512,9 @@ class MainActivity : AppCompatActivity() {
                 // Paid by whatever is on screen, and drawn over it: the held
                 // start and the per-frame tax that a missing certificate buys.
                 CertificateFrameTax()
+                // And the end of it: past five days lapsed nothing plays, and
+                // this is where the way to renew is offered.
+                CertificateListeningGate()
                 // The first thing a new install sees, over everything else:
                 // the terms and privacy notice, accepted before the app is
                 // usable. Versioned, so a rewritten document asks again.

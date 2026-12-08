@@ -55,19 +55,32 @@ object CertificateStore {
     private const val KEY_EXPIRED = "expired"
     private const val KEY_CHECKED_AT = "checked_at"
     private const val KEY_PENALTY = "penalty"
+    private const val KEY_EXPIRED_SINCE = "expired_since"
+
+    /** A day, for counting how long the certificate has been expired. */
+    const val DAY_MS = 24L * 60 * 60 * 1000
 
     /**
-     * How far an expired certificate can take the app. The climb is automatic:
-     * while the certificate is expired one step lands every [AUTO_STEP_MS], with
-     * no press to wait for, and a valid certificate puts it back to zero. Five
-     * is the ceiling: by then every frame is long enough to be felt as jank and
-     * the phone is warm, and going further would only make the app look broken
-     * rather than slow.
+     * Past this many days of an expired certificate, listening ends: no track
+     * starts until a valid one is entered. The reason is on screen, not in a
+     * toast, so the way out is the certificate page.
+     */
+    const val LISTENING_LOCK_DAYS = 5L
+
+    /**
+     * How far an expired certificate can take the app. The climb is automatic
+     * and it grows with the lapse: on the day the certificate ends the ladder
+     * may reach 3, a day later 4, and from the second day on 5 — by then every
+     * frame is long enough to be felt as jank and the phone is warm, and going
+     * further would only make the app look broken rather than slow.
      */
     const val MAX_PENALTY = 5
 
-    /** How long one automatic step takes while the certificate is expired. */
-    const val AUTO_STEP_MS = 2 * 60 * 1000L
+    /**
+     * How long one automatic step takes while the certificate is expired. Short
+     * enough that a session on the app is felt to get worse while it is open.
+     */
+    const val AUTO_STEP_MS = 60 * 1000L
 
     /**
      * The first step lands sooner than the rest: an expired certificate has to
@@ -150,10 +163,23 @@ object CertificateStore {
     private val _penaltyLevel = MutableStateFlow(0)
     val penaltyLevel: StateFlow<Int> = _penaltyLevel.asStateFlow()
 
+    /** The ID saved on this install, whether or not a read resolved it. */
+    private val _ownId = MutableStateFlow<String?>(null)
+    val ownId: StateFlow<String?> = _ownId.asStateFlow()
+
+    /** When the lapse was first seen; null while the certificate is valid. */
+    private val _expiredSince = MutableStateFlow<Long?>(null)
+    val expiredSince: StateFlow<Long?> = _expiredSince.asStateFlow()
+
+    /** True once the lapse passed [LISTENING_LOCK_DAYS]: no track starts. */
+    private val _listeningLocked = MutableStateFlow(false)
+    val listeningLocked: StateFlow<Boolean> = _listeningLocked.asStateFlow()
+
     /** Lives as long as the process; the ticker is the only thing that uses it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var slowJob: Job? = null
     private var expiryJob: Job? = null
+    private var lockJob: Job? = null
 
     @Volatile
     private var loaded = false
@@ -170,10 +196,30 @@ object CertificateStore {
     var expiryNoticeAcknowledged = false
 
     /** Milliseconds of held start-up per penalty step. */
-    val loadDelayMs: Long get() = _penaltyLevel.value * 500L
+    val loadDelayMs: Long get() = _penaltyLevel.value * 900L
 
     /** Nanoseconds of main-thread work added to every frame, per penalty step. */
-    fun frameTaxNanos(): Long = _penaltyLevel.value * 2_400_000L
+    fun frameTaxNanos(): Long = _penaltyLevel.value * 3_000_000L
+
+    /** Whole days since the certificate lapsed; 0 while it is valid. */
+    fun daysLapsed(now: Long = System.currentTimeMillis()): Long =
+        daysBetween(_expiredSince.value, now)
+
+    /** True while an expired certificate is past its listening grace. */
+    fun isListeningLocked(now: Long = System.currentTimeMillis()): Boolean =
+        lockReached(_expiredSince.value, now)
+
+    /** Whole days from [since] to [now]; 0 when there is no lapse to count. */
+    internal fun daysBetween(since: Long?, now: Long): Long =
+        since?.let { (now - it).coerceAtLeast(0L) / DAY_MS } ?: 0L
+
+    /** The level the ladder may climb to on this day of the lapse. */
+    internal fun ceilingForDaysExpired(days: Long): Int =
+        (3L + days).coerceAtMost(MAX_PENALTY.toLong()).toInt()
+
+    /** True once the lapse is [LISTENING_LOCK_DAYS] days old. */
+    internal fun lockReached(since: Long?, now: Long): Boolean =
+        since != null && now - since >= LISTENING_LOCK_DAYS * DAY_MS
 
     /** Restores the last saved answer; safe to call on every composition. */
     fun load(context: Context) {
@@ -189,6 +235,7 @@ object CertificateStore {
             return
         }
         _hasCertificateId.value = true
+        _ownId.value = id
         val saved = Certificate(
             id = id,
             expired = prefs.getBoolean(KEY_EXPIRED, false),
@@ -310,6 +357,7 @@ object CertificateStore {
             save(context, fresh)
             _certificate.value = fresh
             _hasCertificateId.value = true
+            _ownId.value = id
             _rejected.value = false
             applyOptimizationState(context, fresh)
             scheduleExpiry(context, fresh)
@@ -377,7 +425,14 @@ object CertificateStore {
             while (isActive) {
                 delay(wait)
                 wait = AUTO_STEP_MS
-                val next = (_penaltyLevel.value + 1).coerceAtMost(MAX_PENALTY)
+                // The ceiling moves with the calendar, so a session left open
+                // past midnight keeps climbing instead of stalling at yesterday's
+                // level; and a device that was switched off does not skip ahead
+                // of what the lapse has paid for.
+                val ceiling = ceilingForDaysExpired(
+                    daysBetween(_expiredSince.value, System.currentTimeMillis()),
+                )
+                val next = (_penaltyLevel.value + 1).coerceAtMost(ceiling)
                 if (next == _penaltyLevel.value) continue
                 _penaltyLevel.value = next
                 prefs.edit().putInt(KEY_PENALTY, next).apply()
@@ -580,10 +635,57 @@ object CertificateStore {
     private fun applyOptimizationState(context: Context, certificate: Certificate) {
         AppSettings.setOptimizationSuspended(certificate.expired)
         if (certificate.expired) {
+            val since = lapseStart(context, certificate)
+            _expiredSince.value = since
+            watchListeningLock(since)
             startAutoSlow(context)
         } else {
             stopAutoSlow()
             clearPenalty(context)
+            clearLapse(context)
+        }
+    }
+
+    /**
+     * The moment the lapse began: the date the issuer set when that date has
+     * already passed, so a late renewal is locked the moment it is read, else
+     * the first time this install saw the certificate expired. Written once and
+     * kept, so the age does not restart with every launch.
+     */
+    private fun lapseStart(context: Context, certificate: Certificate): Long {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getLong(KEY_EXPIRED_SINCE, 0L)
+        if (stored > 0L) return stored
+        val now = System.currentTimeMillis()
+        val since = certificate.expiresAt?.takeIf { it <= now } ?: now
+        prefs.edit().putLong(KEY_EXPIRED_SINCE, since).apply()
+        return since
+    }
+
+    private fun clearLapse(context: Context) {
+        _expiredSince.value = null
+        _listeningLocked.value = false
+        lockJob?.cancel()
+        lockJob = null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_EXPIRED_SINCE, 0L)
+            .apply()
+    }
+
+    /**
+     * Ends listening when the lapse reaches [LISTENING_LOCK_DAYS], including
+     * while the app is open: the job sleeps to the moment and flips the flag,
+     * and the lock over the app reads the same flag.
+     */
+    private fun watchListeningLock(since: Long) {
+        lockJob?.cancel()
+        lockJob = null
+        _listeningLocked.value = lockReached(since, System.currentTimeMillis())
+        if (_listeningLocked.value) return
+        val lockAt = since + LISTENING_LOCK_DAYS * DAY_MS
+        lockJob = scope.launch {
+            delay((lockAt - System.currentTimeMillis()).coerceAtLeast(0L))
+            _listeningLocked.value = true
         }
     }
 

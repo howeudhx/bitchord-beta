@@ -1,8 +1,5 @@
 package com.music.bitchord.ui.screens
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -102,6 +99,8 @@ internal fun CertificateGroup() {
     val suspended by AppSettings.optimizationSuspended.collectAsStateWithLifecycle()
     val penalty by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
     val hasOwnId by CertificateStore.hasCertificateId.collectAsStateWithLifecycle()
+    val ownId by CertificateStore.ownId.collectAsStateWithLifecycle()
+    val rejected by CertificateStore.rejected.collectAsStateWithLifecycle()
     var entryOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -118,6 +117,10 @@ internal fun CertificateGroup() {
 
     val cert = certificate
     val expired = cert?.isExpired(System.currentTimeMillis()) == true
+    // A certificate of the user's own that the last read confirmed. With one
+    // installed there is nothing to type into, so the field leaves the page;
+    // it comes back the moment the certificate stops being valid.
+    val installed = hasOwnId && cert != null && !expired && !rejected
     val statusColor = if (expired || suspended) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val statusText = when {
         suspended -> stringResource(R.string.certificate_raw_mode_title)
@@ -144,6 +147,7 @@ internal fun CertificateGroup() {
             expired = expired,
             suspended = suspended,
             hasOwnId = hasOwnId,
+            ownId = ownId,
             expanded = expanded,
             onToggle = { expanded = !expanded },
             onCopy = cert?.let { current ->
@@ -154,15 +158,26 @@ internal fun CertificateGroup() {
             },
         )
         RowDivider()
+        // One row while there is something to enter. An installed certificate is
+        // the block above and nothing else, so this becomes the quiet way to
+        // swap it instead of a box sitting on the page on every visit.
         SettingsRow(
             icon = SfIcons.Key,
-            title = stringResource(R.string.certificate_enter_title),
-            subtitle = cert?.let { current ->
+            title = stringResource(
+                if (installed) R.string.certificate_replace_title else R.string.certificate_enter_title,
+            ),
+            subtitle = when {
+                installed -> stringResource(R.string.certificate_replace_body)
+                cert != null && hasOwnId -> null
                 // Without an ID of the user's own the app runs on the free
                 // list's first entry, and the row says so rather than
                 // pretending the user chose it.
-                if (hasOwnId) null else stringResource(R.string.certificate_free_id, current.id)
-            } ?: stringResource(R.string.certificate_missing_title),
+                cert != null -> stringResource(R.string.certificate_free_id, cert.id)
+                // An ID is saved but the last read has not confirmed it: name it
+                // rather than claiming no certificate was entered.
+                hasOwnId -> stringResource(R.string.certificate_saved_not_checked, ownId.orEmpty())
+                else -> stringResource(R.string.certificate_missing_title)
+            },
             onClick = { entryOpen = true },
             trailing = {
                 Icon(
@@ -308,13 +323,13 @@ private fun CertificatePill(text: String, color: Color) {
 }
 
 /**
- * Says where the update actually comes from before anything leaves the app:
- * the developer builds the APK and uploads it to GitHub, so there is no store
- * page to land on. Opening the releases page is the second, deliberate tap.
+ * Says where the update comes from: the developer builds the APK and uploads
+ * it to GitHub. Pressing the notice used to leave the app for that page, which
+ * is not what reading it should cost, so nothing here opens a browser — the
+ * dialog states the facts and closes.
  */
 @Composable
 internal fun UpdateNoticeDialog(onDismiss: () -> Unit) {
-    val context = LocalContext.current
     val available = AppUpdateChecker.available.value
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -329,33 +344,11 @@ internal fun UpdateNoticeDialog(onDismiss: () -> Unit) {
             )
         },
         confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                openReleases(context)
-            }) {
-                Text(stringResource(R.string.certificate_update_dialog_open))
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.certificate_update_dialog_close))
             }
         },
     )
-}
-
-/**
- * The "update the app" path: once the in-app updater has a build to offer,
- * that release's page is the target; until it does, the releases page is
- * where the newer APK lands.
- */
-internal fun openReleases(context: Context) {
-    val url = AppUpdateChecker.available.value?.releaseUrl ?: AppUpdateChecker.RELEASES_URL
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
 }
 
 /**
@@ -380,33 +373,44 @@ private fun CertificateHeader(
     expired: Boolean,
     suspended: Boolean,
     hasOwnId: Boolean,
+    ownId: String?,
     expanded: Boolean,
     onToggle: () -> Unit,
     onCopy: (() -> Unit)?,
 ) {
+    val shownId = certificate?.id ?: ownId
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
             .padding(horizontal = ROW_INSET, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(statusColor),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = statusText.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                letterSpacing = 1.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            // The state is a chip now: a lone dot at this size was easy to miss
+            // on a page whose whole subject is the state.
+            Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.12f)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = statusText.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = stringResource(
@@ -416,29 +420,41 @@ private fun CertificateHeader(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = certificate?.id ?: stringResource(R.string.certificate_no_id),
-                style = MaterialTheme.typography.titleMedium,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                color = if (certificate == null) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (onCopy != null) {
-                IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        imageVector = SfIcons.ContentCopy,
-                        contentDescription = stringResource(R.string.certificate_copy),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
+        // The ID in its own field, monospaced and copyable in place: it is the
+        // one string on this page people read out loud.
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = shownId ?: stringResource(R.string.certificate_no_id),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = if (shownId == null) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (onCopy != null) {
+                    IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = SfIcons.ContentCopy,
+                            contentDescription = stringResource(R.string.certificate_copy),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
             }
         }
@@ -451,14 +467,35 @@ private fun CertificateHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        when {
-            expired -> Text(
-                text = stringResource(
-                    if (suspended) R.string.certificate_raw_mode_body else R.string.certificate_expired_body,
-                ),
+        // An ID is saved but the last read has not confirmed it: say that, and
+        // name it, instead of claiming none was entered.
+        if (certificate == null && ownId != null) {
+            Text(
+                text = stringResource(R.string.certificate_saved_not_checked, ownId),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        when {
+            expired -> {
+                Text(
+                    text = stringResource(
+                        if (suspended) R.string.certificate_raw_mode_body else R.string.certificate_expired_body,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // How long it has been lapsed is the number that decides how
+                // slow the app is and when listening stops, so it is shown.
+                val lapsed = CertificateStore.daysLapsed()
+                if (lapsed > 0) {
+                    Text(
+                        text = stringResource(R.string.certificate_lapsed_days, lapsed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
             certificate != null -> CertificateCountdown(certificate = certificate)
         }
     }
@@ -600,7 +637,7 @@ private fun formatCertificateDate(epochMillis: Long): String =
  * with no restart, because the card and the gate read the same flows.
  */
 @Composable
-private fun CertificateEntryDialog(onDismiss: () -> Unit) {
+internal fun CertificateEntryDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -668,8 +705,17 @@ private fun CertificateEntryDialog(onDismiss: () -> Unit) {
                         onClick = {
                             scope.launch {
                                 busy = true
-                                result = CertificateStore.redeem(context, text)
+                                val redeemed = CertificateStore.redeem(context, text)
+                                result = redeemed
                                 busy = false
+                                // Accepted: the card behind already shows the
+                                // new state, so the dialog gets out of the way
+                                // instead of asking for a second press. The
+                                // message is left on screen long enough to read.
+                                if (redeemed == CertificateStore.RedeemResult.ACCEPTED) {
+                                    delay(800L)
+                                    onDismiss()
+                                }
                             }
                         },
                         enabled = !busy && text.isNotBlank(),

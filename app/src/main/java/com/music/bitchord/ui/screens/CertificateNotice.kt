@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -250,6 +251,84 @@ internal fun CertificateFrameTax() {
             }
         }
     }
+}
+
+/**
+ * The end of the grace: once an expired certificate is [CertificateStore.LISTENING_LOCK_DAYS]
+ * days old, no track starts and this says why, with the one way out — a valid
+ * ID — one press away. Nothing under it is reachable while it is up, and the
+ * service pauses on the same flag, so a resume from the notification or a
+ * headset key comes back to this screen rather than to music.
+ */
+@Composable
+internal fun CertificateListeningGate() {
+    val context = LocalContext.current
+    remember(context) { CertificateStore.load(context) }
+    val locked by CertificateStore.listeningLocked.collectAsStateWithLifecycle()
+    if (!locked) return
+    val days by produceState(CertificateStore.daysLapsed()) {
+        while (true) {
+            value = CertificateStore.daysLapsed()
+            delay(60 * 1000L)
+        }
+    }
+    var entering by rememberSaveable { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                ) {
+                    Icon(
+                        imageVector = SfIcons.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(14.dp).size(28.dp),
+                    )
+                }
+                Spacer(Modifier.size(20.dp))
+                Text(
+                    text = stringResource(R.string.certificate_lock_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.certificate_lock_body, days),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.size(24.dp))
+                Button(
+                    onClick = { entering = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.certificate_lock_action),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+        }
+    }
+
+    if (entering) CertificateEntryDialog(onDismiss = { entering = false })
 }
 
 /**

@@ -1687,11 +1687,12 @@ object AppSettings {
     private fun applyUnoptimizedSwitches() {
         reduceDynamicBlur.value = false
         disableBlendEffects.value = false
-        // Glass performance is not forced off with the rest: it only decides
-        // how the glass is drawn, the listener sets it themselves, and turning
-        // it back on here is what made the switch refuse to stay where they put
-        // it. Restored from what they saved, like [reloadPerformanceSwitches].
-        glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, glassDefaultOn)
+        // Glass performance is forced off while the certificate is expired: the
+        // listener can still set it in Settings, and [expiredBlocks] will put it
+        // back, because the point of the lapse is that the glass is drawn the
+        // expensive way on the page they are scrolling. [reloadPerformanceSwitches]
+        // restores what they saved as soon as a valid certificate is read.
+        glassPerformance.value = false
         progressiveBlur.value = true
         lyricsBlur.value = true
         animatedCanvas.value = true
