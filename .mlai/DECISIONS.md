@@ -26,3 +26,32 @@ notice and the player: no back press, no outside tap.
 To change the document: edit the asset, keep the test counts in step, and raise
 `ServiceTerms.VERSION` so every install is asked again. A new build asks
 automatically.
+
+## What an expired certificate costs, and where it is spent (2026-12)
+
+An expired certificate slows the app for `MAX_PENALTY` (5) steps, reached
+automatically: 3 on the day it lapses, 4 the next day, 5 from the second day,
+then listening stops at `LISTENING_LOCK_DAYS`. The numbers live in
+`data/CertificateStore.kt`; the work lives in `CertificateFrameTax`
+(`ui/screens/CertificateNotice.kt`), mounted above the app root in
+`MainActivity` so every screen pays it.
+
+- Per step: 5 ms (`FRAME_TAX_PER_STEP_NANOS`) of real arithmetic before every
+  frame is drawn, and a 30 ms stall (`HITCH_PER_STEP_NANOS`) every
+  `260 - level * 45` frames (`HITCH_MIN_FRAMES` = 20 floor). Steady work alone
+  reads as a slow app; the stall is what reads as jank.
+- Both are paid from a `Choreographer.FrameCallback`, not a coroutine on
+  `withFrameNanos`. A frame callback runs before the frame is laid out and
+  drawn, so the stall lands on the frame and delays the touches posted for it.
+  Compose's frame clock cannot promise that order — moving this into a
+  coroutine makes it much weaker while looking identical in the code.
+- Battery: `CertificateTax.CoreDrain` works one thread of its own in slices
+  (`CORE_DRAIN_PER_STEP_NANOS` busy, `DRAIN_REST_MS` rest) only between
+  `ON_START` and `ON_STOP`. Its own thread, so it never delays the certificate
+  timers that slow the app on their own. Each start owns a fresh flag, so a
+  quick stop/start cannot leave two threads burning.
+- Nothing is stored: redeeming a valid ID drops the level to zero and both
+  effects are disposed. The certificate page has to stay reachable at level 5 —
+  it is the only way out.
+- Never put this on the drawing path of the liquid-glass components: their
+  appearance is a fixed requirement, and the tax is applied globally instead.

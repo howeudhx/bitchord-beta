@@ -191,13 +191,12 @@ internal fun CertificateExpiryGate() {
 /**
  * What continuing without a certificate costs, spent on the frame.
  *
- * Each level adds a held start (900 ms a step, felt on the press that earned
- * it) and two kinds of work while it applies: five milliseconds a step on the
- * thread that draws and lays out, so the frames are dropped, and a stall of
- * thirty milliseconds a step every few dozen frames, so a scroll or a running
- * animation visibly skips rather than merely moving late. A core of its own is
- * also worked in slices while the app is in front, which is what turns the
- * lapse into heat and battery rather than only into a bad frame rate.
+ * Each level adds two kinds of work while it applies: seven milliseconds a
+ * step on the thread that draws and lays out, so the frames are dropped, and a
+ * stall of forty-five milliseconds a step every few dozen frames, so a scroll
+ * or a running animation visibly skips rather than merely moving late. A core
+ * of its own is also worked in slices while the app is in front, which is what
+ * turns the lapse into heat and battery rather than only into a bad frame rate.
  *
  * All of it is real arithmetic on real threads — nothing here sleeps for effect
  * — and all of it ends the moment [CertificateStore.redeem] accepts an ID:
@@ -210,41 +209,11 @@ internal fun CertificateExpiryGate() {
 @Composable
 internal fun CertificateFrameTax() {
     val level by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
-    var holding by remember { mutableStateOf(false) }
 
-    LaunchedEffect(level) {
-        if (level <= 0) {
-            holding = false
-            return@LaunchedEffect
-        }
-        // The start is held as the level changes too, so the press that earned
-        // this step is felt immediately rather than on the next launch.
-        holding = true
-        delay(CertificateStore.loadDelayMs)
-        holding = false
-    }
-
-    if (holding) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.size(18.dp))
-                Text(
-                    text = stringResource(R.string.certificate_hold_message),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    // No held start and no spinner: the lapse is paid while the app is used, so
+    // the frame it is noticed on is already the first slow one. A screen that
+    // says "preparing" is time spent waiting rather than time spent stuttering,
+    // and waiting is not what an expired certificate costs.
 
     // The tax is paid from a frame callback rather than from a coroutine on
     // withFrameNanos: this callback runs before the frame is laid out and drawn,

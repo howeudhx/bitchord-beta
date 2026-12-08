@@ -277,7 +277,11 @@ object AudioOutputStatus {
 
         val baseSnapshot = current.value.copy(
             requestedPcmMode = requestedPcmMode,
-            deviceName = device?.productName?.toString()?.ifBlank { null } ?: "System default",
+            // The listener's own Bluetooth name first, so the pipeline panel and
+            // the player caption agree with Android's settings.
+            deviceName = device?.let { AudioRouting.bluetoothAlias(it) }
+                ?: device?.productName?.toString()?.ifBlank { null }
+                ?: "System default",
             activeDeviceId = device?.id,
             sampleRatesHz = device?.sampleRates ?: IntArray(0),
             encodings = device?.encodings ?: IntArray(0),

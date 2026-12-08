@@ -1686,7 +1686,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val account = YtMusicRepository.account().getOrNull()
             if (identity != listenerKey()) return@launch
-            _account.value = account
+            // A reply without a photo is not a reason to drop the one already on
+            // screen: the home page would go blank where the avatar was.
+            _account.value = account?.let { fresh ->
+                fresh.copy(thumbnailUrl = fresh.thumbnailUrl ?: _account.value?.thumbnailUrl)
+            }
             // A channel picked in the in-app browser arrives as ids and nothing
             // else — the page's `ytcfg` never says what the channel is called.
             // The account menu, asked *as* that channel, answers with its name,
@@ -1700,7 +1704,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     name = account.name, email = account.email,
                     profiles = saved.profiles.map { profile ->
                         if (profile.profileId == profileId) profile.copy(
-                            name = account.name, handle = account.email, avatar = account.thumbnailUrl,
+                            name = account.name, handle = account.email,
+                            avatar = account.thumbnailUrl ?: profile.avatar,
                         ) else profile
                     },
                 ) }
@@ -3572,7 +3577,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 profileId = selectedProfileId,
                 name = account.name,
                 handle = account.email,
-                avatar = account.thumbnailUrl,
+                // The in-app picker answers with ids for a brand channel and no
+                // photo; the avatar already saved for it is still the right one.
+                avatar = account.thumbnailUrl
+                    ?: previous?.profiles?.firstOrNull { it.profileId == selectedProfileId }?.avatar,
                 pageId = session.pageId,
                 dataSyncId = session.dataSyncId,
                 authUser = session.authUser,
@@ -3601,7 +3609,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _activeProfileId.value = profile.profileId
             _selectedChannelKey.value = profile.profileId
             _selectedChannelName.value = account.name
-            _account.value = account
+            _account.value = account.copy(
+                thumbnailUrl = profile.avatar ?: _account.value?.thumbnailUrl,
+            )
             _channels.value = emptyList()
             _signedIn.value = true
 
@@ -3621,6 +3631,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val profile = account?.profiles?.firstOrNull { it.profileId == selectedProfileId }
         Innertube.cookie = account?.cookie
         Innertube.selectChannel(profile?.pageId, profile?.dataSyncId, profile?.authUser)
+        // The avatar on the home page reads [_account], which only the network
+        // fills. Seeding it from the stored profile puts the listener's own name
+        // and photo in the top bar from the first frame, and keeps them there
+        // when the account call is slow, offline, or answers without a photo.
+        if (_account.value == null && profile != null) {
+            _account.value = Account(
+                name = profile.name.ifBlank { account.name },
+                email = account.email,
+                thumbnailUrl = profile.avatar,
+            )
+        }
     }
 
     /** Selects an identity without ever allowing a response to replace it. */

@@ -297,9 +297,37 @@ object AudioRouting {
      * `productName` is the phone's model for the built-in speaker and for wired
      * headphones — "SM-S911B" is not what anybody calls the thing in their ears
      * — so only the outputs that carry their own name keep it.
+     *
+     * For Bluetooth that name is the one the listener gave the device in
+     * Android's own Bluetooth settings ([bluetoothAlias]), not the name the
+     * speaker reports about itself: a pair renamed to a personal name is what
+     * they recognise, while the product name stays "Galaxy Buds3".
      */
     private fun nameOf(info: AudioDeviceInfo, kind: Kind): String = when (kind) {
         Kind.PHONE, Kind.WIRED -> ""
+        Kind.BLUETOOTH -> bluetoothAlias(info) ?: info.productName?.toString()?.trim().orEmpty()
         else -> info.productName?.toString()?.trim().orEmpty()
+    }
+
+    /**
+     * The name the listener set for a Bluetooth device, as Android hands it
+     * back — the alias if they renamed it, the device's own name otherwise.
+     *
+     * Null when there is nothing to read: no adapter, no address (the framework
+     * anonymises addresses for apps without BLUETOOTH_CONNECT), a refused read,
+     * or a platform older than the alias API.
+     */
+    @Suppress("MissingPermission")
+    fun bluetoothAlias(info: AudioDeviceInfo): String? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val address = info.address?.takeIf { BluetoothAdapter.checkBluetoothAddress(it) } ?: return null
+        return runCatching {
+            val remote = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(address)
+                ?: return@runCatching null
+            // `alias` is the listener's own name and already falls back to the
+            // device's own name; before Android 11 only that name exists.
+            val alias = if (Build.VERSION.SDK_INT >= 30) remote.alias else null
+            (alias ?: remote.name)?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
     }
 }

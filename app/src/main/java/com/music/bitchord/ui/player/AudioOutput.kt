@@ -115,6 +115,14 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
             addAction(AudioManager.ACTION_HDMI_AUDIO_PLUG)
             addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            // Renaming a paired device in Android's Bluetooth settings changes
+            // the name this app shows without changing the route, and neither
+            // ACL broadcast fires for it.
+            addAction(android.bluetooth.BluetoothDevice.ACTION_NAME_CHANGED)
+            if (Build.VERSION.SDK_INT >= 30) {
+                addAction(android.bluetooth.BluetoothDevice.ACTION_ALIAS_CHANGED)
+            }
+            addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)

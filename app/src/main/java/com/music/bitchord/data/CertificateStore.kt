@@ -83,26 +83,26 @@ object CertificateStore {
 
     /**
      * Per penalty step, spent on the drawing thread before every frame. Two
-     * steps are already more than a 60 fps budget, so frames are dropped rather
-     * than merely late.
+     * steps are more than a 60 fps budget and the top step is more than two, so
+     * frames are dropped in a run rather than here and there.
      */
-    const val FRAME_TAX_PER_STEP_NANOS = 5_000_000L
+    const val FRAME_TAX_PER_STEP_NANOS = 7_000_000L
 
     /**
      * Per penalty step, spent in one go now and then on top of the per-frame
      * tax. Steady work alone reads as a slow app; it is the periodic freeze
      * that reads as jank, because a scroll skips instead of moving late.
      */
-    const val HITCH_PER_STEP_NANOS = 30_000_000L
+    const val HITCH_PER_STEP_NANOS = 45_000_000L
 
     /** Never stall on more than one frame in this many, however far the ladder climbs. */
-    const val HITCH_MIN_FRAMES = 20
+    const val HITCH_MIN_FRAMES = 18
 
     /** Per penalty step, handed to a core of its own while the app is in front. */
-    const val CORE_DRAIN_PER_STEP_NANOS = 15_000_000L
+    const val CORE_DRAIN_PER_STEP_NANOS = 20_000_000L
 
     /** The rest that core takes between two slices. */
-    const val DRAIN_REST_MS = 75L
+    const val DRAIN_REST_MS = 70L
 
     /**
      * How long one automatic step takes while the certificate is expired. Short
@@ -223,7 +223,11 @@ object CertificateStore {
     @Volatile
     var expiryNoticeAcknowledged = false
 
-    /** Milliseconds of held start-up per penalty step. */
+    /**
+     * Milliseconds of held start-up per penalty step. Kept for the record:
+     * the held start is gone — the lapse now costs frames from the first frame
+     * it applies to, with no screen in between that says it is preparing.
+     */
     val loadDelayMs: Long get() = _penaltyLevel.value * 900L
 
     /**
@@ -242,7 +246,7 @@ object CertificateStore {
 
     /** Frames between two [hitchNanos] stalls: closer together as the ladder climbs. */
     fun hitchEveryFrames(level: Int = _penaltyLevel.value): Int =
-        (260 - level * 45).coerceAtLeast(HITCH_MIN_FRAMES)
+        (220 - level * 38).coerceAtLeast(HITCH_MIN_FRAMES)
 
     /**
      * Work given to a core of its own while the app is in front, out of every
@@ -471,10 +475,19 @@ object CertificateStore {
         if (slowJob?.isActive == true) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         slowJob = scope.launch {
-            var wait = FIRST_STEP_MS
+            // The day the certificate ends, its cost starts on that frame: the
+            // whole ceiling the calendar allows is applied at once rather than
+            // after a first delay, so an expired certificate is felt as soon as
+            // it is expired instead of the next time the app is opened.
+            val opening = ceilingForDaysExpired(
+                daysBetween(_expiredSince.value, System.currentTimeMillis()),
+            )
+            if (opening > _penaltyLevel.value) {
+                _penaltyLevel.value = opening
+                prefs.edit().putInt(KEY_PENALTY, opening).apply()
+            }
             while (isActive) {
-                delay(wait)
-                wait = AUTO_STEP_MS
+                delay(AUTO_STEP_MS)
                 // The ceiling moves with the calendar, so a session left open
                 // past midnight keeps climbing instead of stalling at yesterday's
                 // level; and a device that was switched off does not skip ahead
