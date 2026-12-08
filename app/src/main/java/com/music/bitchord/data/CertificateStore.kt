@@ -69,6 +69,20 @@ object CertificateStore {
     /** How long one automatic step takes while the certificate is expired. */
     const val AUTO_STEP_MS = 2 * 60 * 1000L
 
+    /**
+     * The first step lands sooner than the rest: an expired certificate has to
+     * be felt on the screen it is entered from, not two minutes later.
+     */
+    const val FIRST_STEP_MS = 20 * 1000L
+
+    /**
+     * An ID that reads as an expired certificate with no issuer behind it, so a
+     * build can be run the way an expired one runs — the optimized paths off and
+     * the ladder climbing — without waiting for a date. Nothing after that is
+     * special: it resolves like any other entry, and any valid ID replaces it.
+     */
+    const val TEST_EXPIRED_ID = "KAWNEW:EXP"
+
     /** Re-read once the answer is this old; a manual refresh ignores it. */
     const val STALE_AFTER_MS = 10 * 60 * 1000L
 
@@ -115,7 +129,7 @@ object CertificateStore {
     }
 
     /** What entering an ID produced, so the page can say why it refused. */
-    enum class RedeemResult { ACCEPTED, MALFORMED, NOT_FOUND, EXPIRED, UNREACHABLE }
+    enum class RedeemResult { ACCEPTED, MALFORMED, NOT_FOUND, EXPIRED, UNREACHABLE, EXPIRED_ACCEPTED }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -282,6 +296,25 @@ object CertificateStore {
     suspend fun redeem(context: Context, raw: String): RedeemResult = withContext(Dispatchers.IO) {
         val id = normalize(raw)
         if (id.isEmpty()) return@withContext RedeemResult.MALFORMED
+        // The test ID is answered here, before the list is asked for: it stands
+        // for an expired certificate, and an expired one is installed rather
+        // than refused here so the ladder can be walked on a device.
+        if (id.equals(TEST_EXPIRED_ID, ignoreCase = true)) {
+            val now = System.currentTimeMillis()
+            val fresh = Certificate(
+                id = TEST_EXPIRED_ID,
+                expired = true,
+                checkedAt = now,
+                live = true,
+            )
+            save(context, fresh)
+            _certificate.value = fresh
+            _hasCertificateId.value = true
+            _rejected.value = false
+            applyOptimizationState(context, fresh)
+            scheduleExpiry(context, fresh)
+            return@withContext RedeemResult.EXPIRED_ACCEPTED
+        }
         _checking.value = true
         try {
             val body = fetch() ?: return@withContext RedeemResult.UNREACHABLE
@@ -340,8 +373,10 @@ object CertificateStore {
         if (slowJob?.isActive == true) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         slowJob = scope.launch {
+            var wait = FIRST_STEP_MS
             while (isActive) {
-                delay(AUTO_STEP_MS)
+                delay(wait)
+                wait = AUTO_STEP_MS
                 val next = (_penaltyLevel.value + 1).coerceAtMost(MAX_PENALTY)
                 if (next == _penaltyLevel.value) continue
                 _penaltyLevel.value = next
@@ -433,12 +468,13 @@ object CertificateStore {
      * every device — and with one it is that entry or nothing at all, so a
      * mistyped ID is never quietly replaced by a free one.
      */
-    internal fun resolve(entries: List<Entry>, savedId: String?): Entry? =
-        if (savedId == null) {
-            entries.firstOrNull()
-        } else {
-            entries.firstOrNull { it.id.equals(savedId, ignoreCase = true) }
-        }
+    internal fun resolve(entries: List<Entry>, savedId: String?): Entry? = when {
+        savedId == null -> entries.firstOrNull()
+        // The test ID is expired by definition, whether or not the list knows
+        // it: a read must not talk the app back out of the state it is in.
+        savedId.equals(TEST_EXPIRED_ID, ignoreCase = true) -> Entry(TEST_EXPIRED_ID, expired = true)
+        else -> entries.firstOrNull { it.id.equals(savedId, ignoreCase = true) }
+    }
 
     /** Reads the first entry — the single-object reader the tests pin. */
     internal fun parse(body: String): Snapshot? =

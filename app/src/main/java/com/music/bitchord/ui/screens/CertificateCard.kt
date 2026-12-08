@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -56,8 +59,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -129,37 +135,24 @@ internal fun CertificateGroup() {
             else -> null
         },
     ) {
-        SettingsRow(
-            icon = if (expired) SfIcons.Warning else SfIcons.Lock,
-            title = stringResource(R.string.certificate_issuer),
-            subtitle = if (expired) {
-                stringResource(
-                    if (suspended) R.string.certificate_raw_mode_body else R.string.certificate_expired_body,
-                )
-            } else {
-                stringResource(R.string.certificate_status_line, statusText, stringResource(R.string.certificate_secure))
-            },
-            // The expired explanation is a paragraph: clamping it cut the sentence
-            // that says what to do about it, so this row shows all of it.
-            subtitleMaxLines = Int.MAX_VALUE,
-            onClick = { expanded = !expanded },
-            trailing = {
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.certificate_hide_details else R.string.certificate_details,
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
+        // One block rather than a row per fact: the status, the ID and what is
+        // left of it are the page, and the actions start underneath.
+        CertificateHeader(
+            certificate = cert,
+            statusText = statusText,
+            statusColor = statusColor,
+            expired = expired,
+            suspended = suspended,
+            hasOwnId = hasOwnId,
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            onCopy = cert?.let { current ->
+                {
+                    clipboard.setText(AnnotatedString(current.id))
+                    Toast.makeText(context, R.string.certificate_copied, Toast.LENGTH_SHORT).show()
+                }
             },
         )
-        // The countdown is drawn before the details are opened: how long is
-        // left is the thing a person opens this page to see.
-        if (cert != null) {
-            RowDivider()
-            CertificateCountdown(certificate = cert)
-        }
         RowDivider()
         SettingsRow(
             icon = SfIcons.Key,
@@ -168,11 +161,7 @@ internal fun CertificateGroup() {
                 // Without an ID of the user's own the app runs on the free
                 // list's first entry, and the row says so rather than
                 // pretending the user chose it.
-                if (hasOwnId) {
-                    current.id
-                } else {
-                    stringResource(R.string.certificate_free_id, current.id)
-                }
+                if (hasOwnId) null else stringResource(R.string.certificate_free_id, current.id)
             } ?: stringResource(R.string.certificate_missing_title),
             onClick = { entryOpen = true },
             trailing = {
@@ -229,27 +218,6 @@ internal fun CertificateGroup() {
                 )
             }
         }
-        RowDivider()
-        SettingsRow(
-            icon = SfIcons.Key,
-            title = cert?.id ?: stringResource(R.string.certificate_no_id),
-            subtitle = stringResource(R.string.certificate_id),
-            trailing = {
-                if (cert != null) {
-                    IconButton(onClick = {
-                        clipboard.setText(AnnotatedString(cert.id))
-                        Toast.makeText(context, R.string.certificate_copied, Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(
-                            imageVector = SfIcons.ContentCopy,
-                            contentDescription = stringResource(R.string.certificate_copy),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            },
-        )
         if (expanded) {
             RowDivider()
             SettingsRow(
@@ -399,6 +367,103 @@ internal fun openReleases(context: Context) {
  * certificate is used up. An issuer that set no expiry date gets one line
  * saying so and no timer: there is nothing to count down.
  */
+/**
+ * The top of the page: what state the certificate is in, which ID it is, and
+ * what is left of it — one block, no rows. Everything that can be done about it
+ * is a row underneath, and the details stay behind the chevron.
+ */
+@Composable
+private fun CertificateHeader(
+    certificate: CertificateStore.Certificate?,
+    statusText: String,
+    statusColor: Color,
+    expired: Boolean,
+    suspended: Boolean,
+    hasOwnId: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onCopy: (() -> Unit)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = ROW_INSET, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(statusColor),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = statusText.uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = stringResource(
+                    if (expanded) R.string.certificate_hide_details else R.string.certificate_details,
+                ),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = certificate?.id ?: stringResource(R.string.certificate_no_id),
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = if (certificate == null) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onCopy != null) {
+                IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = SfIcons.ContentCopy,
+                        contentDescription = stringResource(R.string.certificate_copy),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+        // Without an ID of the user's own the app runs on the free list's first
+        // entry, and the block says so rather than pretending they chose it.
+        if (certificate != null && !hasOwnId) {
+            Text(
+                text = stringResource(R.string.certificate_free_id, certificate.id),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        when {
+            expired -> Text(
+                text = stringResource(
+                    if (suspended) R.string.certificate_raw_mode_body else R.string.certificate_expired_body,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            certificate != null -> CertificateCountdown(certificate = certificate)
+        }
+    }
+}
+
 @Composable
 private fun CertificateCountdown(certificate: CertificateStore.Certificate) {
     val expiresAt = certificate.expiresAt
@@ -409,7 +474,7 @@ private fun CertificateCountdown(certificate: CertificateStore.Certificate) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ROW_INSET, vertical = 14.dp),
+                .padding(vertical = 2.dp),
         )
         return
     }
@@ -443,7 +508,7 @@ private fun CertificateCountdown(certificate: CertificateStore.Certificate) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+            .padding(vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -626,7 +691,10 @@ private fun CertificateEntryDialog(onDismiss: () -> Unit) {
                     Text(
                         text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (result == CertificateStore.RedeemResult.ACCEPTED) {
+                        color = if (
+                            result == CertificateStore.RedeemResult.ACCEPTED ||
+                            result == CertificateStore.RedeemResult.EXPIRED_ACCEPTED
+                        ) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.error
@@ -645,4 +713,7 @@ private fun redeemMessage(result: CertificateStore.RedeemResult): String = when 
     CertificateStore.RedeemResult.NOT_FOUND -> stringResource(R.string.certificate_enter_not_found)
     CertificateStore.RedeemResult.EXPIRED -> stringResource(R.string.certificate_enter_expired)
     CertificateStore.RedeemResult.UNREACHABLE -> stringResource(R.string.certificate_enter_unreachable)
+    // Installed, and it reads as an expired certificate from here on: the card
+    // says so, and the ladder starts on the next frame.
+    CertificateStore.RedeemResult.EXPIRED_ACCEPTED -> stringResource(R.string.certificate_enter_ok)
 }
