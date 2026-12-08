@@ -178,6 +178,10 @@ internal fun CertificateGroup() {
                 hasOwnId -> stringResource(R.string.certificate_saved_not_checked, ownId.orEmpty())
                 else -> stringResource(R.string.certificate_missing_title)
             },
+            // The stand-in paragraph runs to six or seven lines on a phone in
+            // Thai; the row is the only explanation on the page and must not be
+            // cut. It sits alone here, so the extra height costs nothing.
+            subtitleMaxLines = Int.MAX_VALUE,
             onClick = { entryOpen = true },
             trailing = {
                 Icon(

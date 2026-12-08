@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import android.content.Context
+import android.view.Choreographer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,9 +38,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -190,15 +191,20 @@ internal fun CertificateExpiryGate() {
 /**
  * What continuing without a certificate costs, spent on the frame.
  *
- * Each level adds a held start (500 ms a step) and a slice of main-thread work
- * to every frame drawn while it applies (2.4 ms a step, so at the fifth step a
- * 60 fps frame is more than twice its budget). The work is real arithmetic on
- * the thread that draws and lays out, which is why it shows up as jank and
- * battery drain rather than as a number in a log. It ends the moment
- * [CertificateStore.redeem] accepts an ID — nothing here is stored on that
- * path, the level simply drops back to zero.
+ * Each level adds a held start (900 ms a step, felt on the press that earned
+ * it) and two kinds of work while it applies: five milliseconds a step on the
+ * thread that draws and lays out, so the frames are dropped, and a stall of
+ * thirty milliseconds a step every few dozen frames, so a scroll or a running
+ * animation visibly skips rather than merely moving late. A core of its own is
+ * also worked in slices while the app is in front, which is what turns the
+ * lapse into heat and battery rather than only into a bad frame rate.
  *
- * Mounted directly above the app root so the tax is paid by whatever is on
+ * All of it is real arithmetic on real threads — nothing here sleeps for effect
+ * — and all of it ends the moment [CertificateStore.redeem] accepts an ID:
+ * nothing on that path is stored, the level drops to zero, and these effects
+ * are disposed with it.
+ *
+ * Mounted directly above the app root so the cost is paid by whatever is on
  * screen, not just by the player.
  */
 @Composable
@@ -240,14 +246,57 @@ internal fun CertificateFrameTax() {
         }
     }
 
+    // The tax is paid from a frame callback rather than from a coroutine on
+    // withFrameNanos: this callback runs before the frame is laid out and drawn,
+    // so the stall lands on the frame itself — layout late, draw late, and the
+    // touches posted for that frame waiting behind it. A coroutine resumed by
+    // Compose's frame clock cannot promise that order.
+    val currentLevel = rememberUpdatedState(level)
     if (level > 0) {
-        LaunchedEffect(level) {
-            val tax = CertificateStore.frameTaxNanos()
-            // Frame callbacks keep arriving while one is outstanding, so this
-            // loop sustains itself and slows every animation on screen.
-            while (true) {
-                withFrameNanos { }
-                CertificateTax.burn(tax)
+        DisposableEffect(Unit) {
+            val choreographer = Choreographer.getInstance()
+            var stopped = false
+            var drawn = 0
+            val frame = object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    val step = currentLevel.value
+                    if (step > 0) {
+                        drawn++
+                        CertificateTax.burn(CertificateStore.frameTaxNanos(step))
+                        if (drawn >= CertificateStore.hitchEveryFrames(step)) {
+                            drawn = 0
+                            CertificateTax.burn(CertificateStore.hitchNanos(step))
+                        }
+                    }
+                    if (!stopped) choreographer.postFrameCallback(this)
+                }
+            }
+            choreographer.postFrameCallback(frame)
+            onDispose {
+                stopped = true
+                choreographer.removeFrameCallback(frame)
+            }
+        }
+
+        // The half that heats the phone rather than the picture: work given to
+        // a core of its own while the app is in front, stopped with the level
+        // and with the screen. Redeeming a valid ID drops the level to zero and
+        // both halves end on the next recomposition.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle) {
+            val drain = CertificateTax.CoreDrain { CertificateStore.coreDrainNanos(currentLevel.value) }
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> drain.start()
+                    Lifecycle.Event.ON_STOP -> drain.stop()
+                    else -> Unit
+                }
+            }
+            lifecycle.addObserver(observer)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) drain.start()
+            onDispose {
+                lifecycle.removeObserver(observer)
+                drain.stop()
             }
         }
     }
@@ -346,6 +395,58 @@ private object CertificateTax {
         var acc = sink
         while (System.nanoTime() < end) acc += kotlin.math.sqrt(acc + 1.0)
         sink = acc
+    }
+
+    /**
+     * One thread, its own, so the drain never queues behind — or ahead of — the
+     * app's own coroutines: a busy thread on the shared pool would hold up the
+     * certificate timers that slow the app down on their own.
+     *
+     * Each start owns its own flag rather than sharing one, so a stop followed
+     * quickly by a start (the app going to the background and coming back)
+     * cannot leave the old thread looping beside the new one.
+     */
+    class CoreDrain(private val busy: () -> Long) {
+        private class Slice {
+            @Volatile
+            var alive = true
+
+            @Volatile
+            var thread: Thread? = null
+        }
+
+        @Volatile
+        private var current: Slice? = null
+
+        fun start() {
+            if (current != null) return
+            val slice = Slice()
+            current = slice
+            slice.thread = Thread(
+                {
+                    while (slice.alive) {
+                        burn(busy())
+                        if (!slice.alive) break
+                        try {
+                            Thread.sleep(CertificateStore.DRAIN_REST_MS)
+                        } catch (interrupted: InterruptedException) {
+                            break
+                        }
+                    }
+                },
+                "certificate-drain",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        fun stop() {
+            val slice = current ?: return
+            current = null
+            slice.alive = false
+            slice.thread?.interrupt()
+        }
     }
 }
 

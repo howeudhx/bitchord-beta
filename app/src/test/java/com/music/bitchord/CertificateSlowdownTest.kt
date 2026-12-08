@@ -70,4 +70,28 @@ class CertificateSlowdownTest {
             CertificateStore.ceilingForDaysExpired(lastSlowDay),
         )
     }
+
+    @Test
+    fun everyStepCostsMoreThanTheLast() {
+        val steps = (1..CertificateStore.MAX_PENALTY).toList()
+        val taxes = steps.map { CertificateStore.frameTaxNanos(it) }
+        val hitches = steps.map { CertificateStore.hitchNanos(it) }
+        val drain = steps.map { CertificateStore.coreDrainNanos(it) }
+        val gaps = steps.map { CertificateStore.hitchEveryFrames(it) }
+        assertEquals(taxes.sorted(), taxes)
+        assertEquals(hitches.sorted(), hitches)
+        assertEquals(drain.sorted(), drain)
+        assertEquals(gaps.sortedDescending(), gaps)
+    }
+
+    @Test
+    fun theTopStepDropsFramesRatherThanOnlyLagging() {
+        val step = CertificateStore.MAX_PENALTY
+        // 60 fps leaves 16.7 ms a frame; anything at or over that is a dropped
+        // frame, which is the whole point of the tax.
+        assertTrue(CertificateStore.frameTaxNanos(step) >= 16_666_667L)
+        assertTrue(CertificateStore.hitchNanos(step) >= 100_000_000L)
+        assertTrue(CertificateStore.hitchEveryFrames(step) >= CertificateStore.HITCH_MIN_FRAMES)
+        assertTrue(CertificateStore.coreDrainNanos(step) > 0L)
+    }
 }

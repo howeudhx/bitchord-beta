@@ -70,11 +70,39 @@ object CertificateStore {
     /**
      * How far an expired certificate can take the app. The climb is automatic
      * and it grows with the lapse: on the day the certificate ends the ladder
-     * may reach 3, a day later 4, and from the second day on 5 — by then every
-     * frame is long enough to be felt as jank and the phone is warm, and going
-     * further would only make the app look broken rather than slow.
+     * may reach 3, a day later 4, and from the second day on 5 — by then a frame
+     * carries [FRAME_TAX_PER_STEP_NANOS] x 5 of work before it is drawn, and a
+     * freeze of [HITCH_PER_STEP_NANOS] x 5 lands every few dozen frames: a phone
+     * that visibly struggles rather than one that merely feels slow.
+     *
+     * The ladder stops here rather than climbing without end: past this the
+     * certificate page itself becomes hard to reach, and the way out of the
+     * lapse is the one thing that has to stay usable.
      */
     const val MAX_PENALTY = 5
+
+    /**
+     * Per penalty step, spent on the drawing thread before every frame. Two
+     * steps are already more than a 60 fps budget, so frames are dropped rather
+     * than merely late.
+     */
+    const val FRAME_TAX_PER_STEP_NANOS = 5_000_000L
+
+    /**
+     * Per penalty step, spent in one go now and then on top of the per-frame
+     * tax. Steady work alone reads as a slow app; it is the periodic freeze
+     * that reads as jank, because a scroll skips instead of moving late.
+     */
+    const val HITCH_PER_STEP_NANOS = 30_000_000L
+
+    /** Never stall on more than one frame in this many, however far the ladder climbs. */
+    const val HITCH_MIN_FRAMES = 20
+
+    /** Per penalty step, handed to a core of its own while the app is in front. */
+    const val CORE_DRAIN_PER_STEP_NANOS = 15_000_000L
+
+    /** The rest that core takes between two slices. */
+    const val DRAIN_REST_MS = 75L
 
     /**
      * How long one automatic step takes while the certificate is expired. Short
@@ -198,8 +226,30 @@ object CertificateStore {
     /** Milliseconds of held start-up per penalty step. */
     val loadDelayMs: Long get() = _penaltyLevel.value * 900L
 
-    /** Nanoseconds of main-thread work added to every frame, per penalty step. */
-    fun frameTaxNanos(): Long = _penaltyLevel.value * 3_000_000L
+    /**
+     * Nanoseconds of main-thread work added to every frame, per penalty step.
+     * Five milliseconds a step is half a 60 fps budget at two steps and one and
+     * a half budgets at five, so the cost lands as dropped frames.
+     */
+    fun frameTaxNanos(level: Int = _penaltyLevel.value): Long = level * FRAME_TAX_PER_STEP_NANOS
+
+    /**
+     * One long stall, paid on top of the per-frame tax every
+     * [hitchEveryFrames] frames: the part that is felt as a freeze rather than
+     * as a slow phone.
+     */
+    fun hitchNanos(level: Int = _penaltyLevel.value): Long = level * HITCH_PER_STEP_NANOS
+
+    /** Frames between two [hitchNanos] stalls: closer together as the ladder climbs. */
+    fun hitchEveryFrames(level: Int = _penaltyLevel.value): Int =
+        (260 - level * 45).coerceAtLeast(HITCH_MIN_FRAMES)
+
+    /**
+     * Work given to a core of its own while the app is in front, out of every
+     * slice of it plus [DRAIN_REST_MS]. The frame tax makes the app stutter;
+     * this is the part that keeps the phone warm and the battery falling.
+     */
+    fun coreDrainNanos(level: Int = _penaltyLevel.value): Long = level * CORE_DRAIN_PER_STEP_NANOS
 
     /** Whole days since the certificate lapsed; 0 while it is valid. */
     fun daysLapsed(now: Long = System.currentTimeMillis()): Long =
