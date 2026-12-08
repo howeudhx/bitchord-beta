@@ -371,6 +371,12 @@ fun DetailScreen(
      * [ArtworkPalette] so it reads as this page rather than a sheet over it.
      */
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
+    /**
+     * Whether this page's animated cover should be decoding right now: false
+     * while the app is in the background or the player is over it, where the
+     * frames are being drawn for nobody and paid for by the screen above.
+     */
+    artworkMotion: Boolean = true,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -571,15 +577,18 @@ fun DetailScreen(
                 // other — see [artHeight]. A release has no such layer: its sleeve
                 // is an ordinary item at the top of the list.
                 if (isArtist) {
-                    PageBackground(
-                        page = page,
-                        palette = palette,
-                        canvas = visibleCanvas,
-                        artHeight = artHeight,
-                        listState = listState,
-                        heroUrl = appleArt?.heroUrl,
-                        modifier = Modifier.matchParentSize(),
-                    )
+                    PausedWhileScrolling(listState) {
+                        PageBackground(
+                            page = page,
+                            palette = palette,
+                            canvas = visibleCanvas,
+                            artHeight = artHeight,
+                            listState = listState,
+                            heroUrl = appleArt?.heroUrl,
+                            artworkMotion = artworkMotion,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                 }
 
                 if (reorder != null) {
@@ -595,20 +604,23 @@ fun DetailScreen(
                 if (isArtist) {
                     ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
                 } else {
-                    ReleaseHeader(
-                        page = page,
-                        palette = palette,
-                        sleeveSize = sleeveSize,
-                        fullBleed = fullBleedSleeve,
-                        canvas = visibleCanvas,
-                        songs = songs,
-                        onPlay = { onPlay(songs) },
-                        onShuffle = { onShuffle(songs) },
-                        // A folder's credit says where its tracks live, not who made them.
-                        onArtistClick = onArtistClick.takeIf { folder == null },
-                        onToggleLibrary = onToggleLibrary,
-                        onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
-                    )
+                    PausedWhileScrolling(listState) {
+                        ReleaseHeader(
+                            page = page,
+                            palette = palette,
+                            sleeveSize = sleeveSize,
+                            fullBleed = fullBleedSleeve,
+                            canvas = visibleCanvas,
+                            songs = songs,
+                            onPlay = { onPlay(songs) },
+                            onShuffle = { onShuffle(songs) },
+                            // A folder's credit says where its tracks live, not who made them.
+                            onArtistClick = onArtistClick.takeIf { folder == null },
+                            onToggleLibrary = onToggleLibrary,
+                            onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                            artworkMotion = artworkMotion,
+                        )
+                    }
                 }
             }
 
@@ -938,6 +950,8 @@ private fun ReleaseHeader(
     onToggleLibrary: (() -> Unit)?,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
+    /** False while the player covers this page: the animated sleeve stops decoding. */
+    artworkMotion: Boolean = true,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1012,6 +1026,7 @@ private fun ReleaseHeader(
                         isPlaying = true,
                         bottomFade = FULL_BLEED_FADE_FRACTION,
                         onCoverChanged = { canvasCover = it },
+                        pausedForTransition = !artworkMotion,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -1043,13 +1058,16 @@ private fun ReleaseHeader(
                 onState = { artFailed = it is AsyncImagePainter.State.Error },
                 modifier = Modifier.matchParentSize(),
             )
-            // Animated cover art, inside the same frame. Always running:
-            // unlike the player's sleeve there is no transport here to follow,
-            // and the page is only up while it's being read.
+            // Animated cover art, inside the same frame. Running whenever the
+            // page is the one being read: no transport to follow here, but the
+            // clip stops while the list under it is scrolling and while the
+            // player is over it, which is where the decode used to fight the
+            // scroll.
             canvas?.let { clip ->
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = true,
+                    pausedForTransition = !artworkMotion,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1499,6 +1517,8 @@ private fun PageBackground(
     artHeight: Dp,
     listState: LazyListState,
     heroUrl: String? = null,
+    /** False while the player covers this page: the clip stops decoding behind it. */
+    artworkMotion: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -1525,13 +1545,15 @@ private fun PageBackground(
             )
 
             // Above the still art but below the scrim, so the scrim that
-            // settles the header into the page still sits over it. Always
-            // running: unlike the player's sleeve there is no transport here
-            // to follow, and the page is only up while it's being read.
+            // settles the header into the page still sits over it. Running
+            // whenever the page is the one being read, and stopped while the
+            // list scrolls under it or the player is over it: a decoder that
+            // keeps drawing through a scroll is the hitch this avoids.
             canvas?.let { clip ->
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = true,
+                    pausedForTransition = !artworkMotion,
                     modifier = Modifier.matchParentSize(),
                 )
             }

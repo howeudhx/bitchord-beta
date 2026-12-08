@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
+import com.music.bitchord.ui.screens.LocalArtworkScrolling
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
@@ -510,6 +511,7 @@ fun CanvasArtworkPlayer(
     /** Optional spatial reveal for a compatible incoming slot. */
     organicReveal: CanvasOrganicReveal? = null,
 ) {
+    val scrolling = LocalArtworkScrolling.current
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(
             canvas = canvas,
@@ -526,7 +528,12 @@ fun CanvasArtworkPlayer(
             onCoverChanged = onCoverChanged,
             bottomFade = bottomFade,
             bottomFadeEndPx = bottomFadeEndPx,
-            pausedForTransition = pausedForTransition,
+            // A clip inside a list stops decoding while that list is moving,
+            // whoever hosts it: the texture it draws into is composited on
+            // every scroll frame, and a decoder feeding it is what turns a
+            // scroll into dropped frames. Callers that already pause on their
+            // own add to this; it never resumes one they stopped.
+            pausedForTransition = pausedForTransition || scrolling(),
             resumeDelayMs = resumeDelayMs,
             startPositionMs = startPositionMs,
             revealInstantly = revealInstantly,

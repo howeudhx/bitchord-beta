@@ -611,7 +611,7 @@ val LocalArtworkScrolling = staticCompositionLocalOf<() -> Boolean> { { false } 
 
 /** [content], with [state]'s scrolling added to what [LocalArtworkScrolling] answers. */
 @Composable
-internal fun PausedWhileScrolling(state: ScrollableState, content: @Composable () -> Unit) {
+fun PausedWhileScrolling(state: ScrollableState, content: @Composable () -> Unit) {
     val outer = LocalArtworkScrolling.current
     val scrolling = remember(outer, state) { { outer() || state.isScrollInProgress } }
     CompositionLocalProvider(LocalArtworkScrolling provides scrolling, content = content)
