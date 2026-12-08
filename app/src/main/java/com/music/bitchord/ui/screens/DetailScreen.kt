@@ -1027,6 +1027,7 @@ private fun ReleaseHeader(
                         bottomFade = FULL_BLEED_FADE_FRACTION,
                         onCoverChanged = { canvasCover = it },
                         pausedForTransition = !artworkMotion,
+                        resumeDelayMs = PLAYER_CLOSE_RESUME_DELAY_MS,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -1068,6 +1069,7 @@ private fun ReleaseHeader(
                     canvas = clip,
                     isPlaying = true,
                     pausedForTransition = !artworkMotion,
+                    resumeDelayMs = PLAYER_CLOSE_RESUME_DELAY_MS,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1554,6 +1556,7 @@ private fun PageBackground(
                     canvas = clip,
                     isPlaying = true,
                     pausedForTransition = !artworkMotion,
+                    resumeDelayMs = PLAYER_CLOSE_RESUME_DELAY_MS,
                     modifier = Modifier.matchParentSize(),
                 )
             }

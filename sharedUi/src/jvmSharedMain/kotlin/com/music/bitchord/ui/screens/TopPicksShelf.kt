@@ -568,6 +568,7 @@ private fun CardMotion(
         bottomFade = bottomFade,
         onCoverChanged = onCover,
         pausedForTransition = !motion || scrolling(),
+        resumeDelayMs = PLAYER_CLOSE_RESUME_DELAY_MS,
     )
 }
 
@@ -584,6 +585,19 @@ private const val CLIP_START_DELAY_MS = 400L
  * the player and back keeps the clip.
  */
 private const val CLIP_RELEASE_DELAY_MS = 1_000L
+
+/**
+ * How long a clip the player covered waits before decoding again once the sheet
+ * comes down over it.
+ *
+ * The swipe down is the one gesture with everything on it at once: the page
+ * redrawing behind the moving sheet, the sheet's own close, the cover flying
+ * back to the bar, and then a decoder to build for every clip the player had
+ * paused. Built on that frame, the build is the hitch — so the clips are left
+ * to start once the movement is over. A paused clip holds its last frame, so
+ * nothing blinks while they wait.
+ */
+const val PLAYER_CLOSE_RESUME_DELAY_MS = 600L
 
 /** The cover size the backdrop is cut from: it ends up 48px wide, so a small copy is plenty. */
 private const val BACKDROP_SOURCE_PX = 160
