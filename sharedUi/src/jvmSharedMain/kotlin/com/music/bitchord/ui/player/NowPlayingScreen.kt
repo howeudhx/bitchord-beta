@@ -27,6 +27,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -271,7 +272,23 @@ private const val QUEUE_TRAVEL_MS = 420
 private val COVER_MOVE_SPRING = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = Spring.StiffnessMediumLow,
+    // The last fifth of a percent, not the default one percent: at the default
+    // the spring cut out while the sleeve was still a couple of pixels short
+    // and snapped the rest, and that snap is what read as the move hitting a
+    // wall at the end. Charged for it, it decelerates into place instead.
+    visibilityThreshold = 0.002f,
 )
+/**
+ * The last of the journey into a panel and the first of the way back, given to
+ * the panel itself: how far the lyrics rise into place as they fade up over a
+ * collapsed sleeve, and sink back out of it on the way to the cover.
+ *
+ * The sleeve's spring has already stopped by the time the panel mounts, so the
+ * fade alone left a beat where nothing moved and then the words turned up
+ * behind it. Handing the panel these few dp keeps something moving through the
+ * handover, so it is the panel that ends the gesture rather than a stop.
+ */
+private val LYRICS_ARRIVE = 14.dp
 /**
  * How far up the sleeve has to have been dragged for a release to carry on
  * opening the queue rather than falling back, as a share of the sleeve's travel.
@@ -1660,11 +1677,20 @@ fun NowPlayingScreen(
         // this replaces started at its first target.
         Animatable(if (Snapshot.withoutReadObservation { collapseDone }) 1f else 0f)
     }
+    // Read once here: [LYRICS_ARRIVE] resolved in this composition's density.
+    val lyricsArrivalPx = with(density) { LYRICS_ARRIVE.toPx() }
     LaunchedEffect(Unit) {
         snapshotFlow { collapseDone }.collectLatest { settled ->
             panelFade.animateTo(
                 if (settled) 1f else 0f,
-                tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                // The way out is the shorter of the two: the sleeve is already
+                // growing underneath it, and the panel still answers to a finger
+                // while it is there, so it is gone before a tap would land on it.
+                if (settled) {
+                    tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                } else {
+                    tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                },
             )
         }
     }
@@ -4445,7 +4471,14 @@ fun NowPlayingScreen(
                         // panel, and doesn't then listen for the sleeve leaving the
                         // header — which is its first frame of moving.
                         val lyricsPanelVisible = lyricsOpen && collapseDone
-                        if (lyricsPanelVisible || playerPrewarmStage >= 2) {
+                        // Stayed mounted for its own fade rather than only while the
+                        // sleeve is collapsed. On the way back the panel used to go
+                        // in a single frame while the sleeve had not moved yet, and
+                        // that cut is the other half of the landing.
+                        val lyricsPanelMounted by remember {
+                            derivedStateOf { (lyricsOpen && collapseDone) || panelFade.value > 0f }
+                        }
+                        if (lyricsPanelMounted || playerPrewarmStage >= 2) {
                                 LyricsTranslationMotion(
                                     trigger = lyricsTranslation.transition,
                                     reduceMotion = lyricsTranslation.reduceMotion,
@@ -4455,7 +4488,7 @@ fun NowPlayingScreen(
                                         // Keep the prepared list measured but completely
                                         // outside hit-testing/drawing until it is needed.
                                         .offset {
-                                            if (lyricsPanelVisible) IntOffset.Zero else IntOffset(100_000, 0)
+                                            if (lyricsPanelMounted) IntOffset.Zero else IntOffset(100_000, 0)
                                         }
                                         // Arrives after the sleeve has finished collapsing
                                         // into the header rather than during — see
@@ -4463,7 +4496,15 @@ fun NowPlayingScreen(
                                         // still mid-collapse doubled the same movement in
                                         // two places on screen at once, and composing them
                                         // there was what made the collapse stutter.
-                                        .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f }
+                                        //
+                                        // The last few dp are the panel's, though: rising
+                                        // into place as it fades up, giving them back on
+                                        // the way out, so the handover from the stopping
+                                        // sleeve is still moving — see [LYRICS_ARRIVE].
+                                        .graphicsLayer {
+                                            alpha = panelFade.value
+                                            translationY = (1f - panelFade.value) * lyricsArrivalPx
+                                        }
                                         // Above the mesh, so the share bar frosts the words
                                         // under it and not just the backdrop.
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
