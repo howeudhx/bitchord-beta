@@ -19,6 +19,7 @@ import android.util.Log
 import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
@@ -511,9 +512,11 @@ internal fun AndroidCanvasArtworkPlayer(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 // Blend rather than punch a hole: the still sleeve stays
-                // visible underneath for the length of the fade.
+                // visible underneath for the length of the fade. Faded on the
+                // view itself, like the fade that follows it — see
+                // [setTextureOpacity].
                 isOpaque = false
-                if (nowPlaying) setLayerPaint(Paint().apply { this.alpha = 0 }) else this.alpha = 0f
+                this.alpha = 0f
                 player.setVideoTextureView(this)
                 // setVideoTextureView installs ExoPlayer's own listener, and
                 // the player has to keep it — it is how the surface reaches
@@ -1077,7 +1080,18 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
         val alpha = (opacity.coerceIn(0f, 1f) * 255).roundToInt()
         if (alpha == textureOpacity) return
         textureOpacity = alpha
-        view.setLayerPaint(if (alpha == 255) null else Paint().apply { this.alpha = alpha })
+        // On the view's own node, not on a layer paint. A paint on the texture
+        // is a saveLayer of the whole clip every frame it draws, and a fade
+        // moves its alpha on every one of those — which is the dock trip, the
+        // one movement being watched. A still cover never pays it.
+        view.setLayerPaint(null)
+        // Nothing to see, so nothing to draw: a zero-alpha texture still
+        // composites through its own layer, and the still stands in for it from
+        // the frame it is captured. Kept attached, so its surface and the frame
+        // held on it are still there when it comes back.
+        val want = if (alpha == 0) View.INVISIBLE else View.VISIBLE
+        if (view.visibility != want) view.visibility = want
+        view.alpha = alpha / 255f
     }
 
     /** Share of the height, from the bottom, over which the child dissolves. */
