@@ -578,7 +578,7 @@ private fun CardMotion(
         modifier = modifier,
         bottomFade = bottomFade,
         onCoverChanged = onCover,
-        pausedForTransition = !motion || scrolling(),
+        pausedForTransition = { !motion || scrolling() },
         resumeDelayMs = PLAYER_CLOSE_RESUME_DELAY_MS,
     )
 }

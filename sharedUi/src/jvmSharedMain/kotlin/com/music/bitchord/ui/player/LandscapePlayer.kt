@@ -297,8 +297,8 @@ internal fun LandscapeArtwork(
     onStillCaptured: (ImageBitmap?, Long) -> Unit,
     onClipResumed: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Halts the clip for a transition — see [CanvasArtworkPlayer]'s own. */
-    pausedForTransition: Boolean = false,
+    /** Halts the clip for a transition — see [CanvasArtworkPlayer]'s own. Asked, not read. */
+    pausedForTransition: () -> Boolean = { false },
     /**
      * The sleeve's shape, asked for each frame: its corner rounds off into the
      * mini player's cover's as the player docks into it.
@@ -358,8 +358,10 @@ internal fun LandscapeArtwork(
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = isPlaying,
-                    pausedForTransition = pausedForTransition || (standby && canvasPair?.started != true) ||
-                        (!standby && freezeCanvas),
+                    pausedForTransition = {
+                        pausedForTransition() || (standby && canvasPair?.started != true) ||
+                            (!standby && freezeCanvas)
+                    },
                     presentationAlpha = {
                         if (standby) 1f
                         else if (hideCanvas) hiddenCanvasAlpha()
@@ -380,7 +382,7 @@ internal fun LandscapeArtwork(
                     },
                     revealInstantly = standby,
                     nowPlaying = true,
-                    organicReveal = if (standby) canvasPair?.standbyReveal(!pausedForTransition) else null,
+                    organicReveal = if (standby) canvasPair?.standbyReveal(!pausedForTransition()) else null,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

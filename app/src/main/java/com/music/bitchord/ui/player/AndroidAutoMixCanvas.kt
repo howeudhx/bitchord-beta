@@ -13,6 +13,8 @@ internal object NowPlayingCanvasDecoders {
     private const val MAX_DECODERS = 2
     /** See CanvasArtworkPlayer's DEFERRED_RELEASE_MS: release() blocks main for 40-50ms. */
     private const val DEFERRED_RELEASE_MS = 1_000L
+    /** How long a player built ahead of the sheet waits for it to arrive. */
+    private const val PREWARM_HOLD_MS = 8_000L
     private val inUse = MutableStateFlow(0)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -23,6 +25,36 @@ internal object NowPlayingCanvasDecoders {
 
     suspend fun awaitCapacity() {
         inUse.first { it < MAX_DECODERS }
+    }
+
+    /**
+     * Builds the player [url] will need before a slot asks for it, parked
+     * exactly where [open] looks first: opening the sheet then costs a lookup
+     * instead of 40-50ms of ExoPlayer setup on its first frames. Nothing is
+     * leased — both slots stay free for the clips on screen — and a clip that
+     * never turns up releases it after [PREWARM_HOLD_MS].
+     */
+    fun prewarm(context: Context, url: String?) {
+        if (url == null || inUse.value >= MAX_DECODERS) return
+        val previous = warm
+        if (previous != null && previous.url == url) {
+            // Still the clip that is coming: keep the player, and its seat.
+            mainHandler.removeCallbacks(previous.task)
+            mainHandler.postDelayed(previous.task, PREWARM_HOLD_MS)
+            return
+        }
+        if (previous != null) {
+            mainHandler.removeCallbacks(previous.task)
+            mainHandler.post(previous.task)
+            warm = null
+        }
+        val player = runCatching { newCanvasDecoder(context) }.getOrNull() ?: return
+        val task = Runnable {
+            if (warm?.player === player) warm = null
+            releaseCanvasDecoder(player)
+        }
+        warm = Warm(player, url, task)
+        mainHandler.postDelayed(task, PREWARM_HOLD_MS)
     }
 
     fun open(context: Context, url: String?): Lease? {
@@ -41,14 +73,19 @@ internal object NowPlayingCanvasDecoders {
         }
         if (reused != null) {
             inUse.value++
-            return Lease(reused) { inUse.value-- }
+            return Lease(reused, url) { inUse.value-- }
         }
         val player = runCatching { newCanvasDecoder(context) }.getOrNull() ?: return null
         inUse.value++
-        return Lease(player) { inUse.value-- }
+        return Lease(player, url) { inUse.value-- }
     }
 
-    class Lease(val player: ExoPlayer, private val returnSlot: () -> Unit) {
+    class Lease(
+        val player: ExoPlayer,
+        /** The clip it was taken for; a prewarmed player has not been prepared with it yet. */
+        private val clipUrl: String?,
+        private val returnSlot: () -> Unit,
+    ) {
         var closed = false
             private set
 
@@ -85,7 +122,11 @@ internal object NowPlayingCanvasDecoders {
                 mainHandler.removeCallbacks(stale.task)
                 mainHandler.post(stale.task)
             }
-            warm = Warm(player, player.currentMediaItem?.localConfiguration?.uri?.toString(), task)
+            warm = Warm(
+                player,
+                player.currentMediaItem?.localConfiguration?.uri?.toString() ?: clipUrl,
+                task,
+            )
             // Deferred so a clip that is coming straight back keeps its decoder warm;
             // the teardown itself runs on the worker, so it no longer has to wait for
             // the mix to stop animating before it can run.

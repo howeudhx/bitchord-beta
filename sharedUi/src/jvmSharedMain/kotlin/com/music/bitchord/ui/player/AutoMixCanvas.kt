@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
@@ -22,6 +23,7 @@ import com.music.bitchord.playback.AutoMixVisualPhase
 import com.music.bitchord.playback.AutoMixVisualState
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.rememberIsForeground
+import com.music.bitchord.ui.screens.LocalArtworkScrolling
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -337,6 +339,37 @@ internal val CanvasArtwork.retiresBeforeAutoMix: Boolean get() = source == Canva
 internal fun CanvasArtwork.nowPlayingRendition(fullWindow: Boolean): CanvasArtwork {
     val tall = portraitUrl
     return if (tall != null && fullWindow) copy(url = tall, fallbackUrl = url, portraitUrl = null) else this
+}
+
+/** How long the bar waits, once the track has settled, before building the sheet's player. */
+private const val CANVAS_PREWARM_SETTLE_MS = 350L
+
+/**
+ * Builds the player the player screen will ask for, while the bar that opens it
+ * is still on screen: the open then finds a player through
+ * [PlayerHost.prewarmCanvas] instead of paying 40-50ms of ExoPlayer setup on the
+ * first frames of a move that is already running.
+ *
+ * The delay keeps the build out of the transition that brought the track in, and
+ * [enabled] is false while the sheet is up, where its own two slots hold both
+ * decoders. A clip this guess gets wrong costs one idle player, released on its
+ * own, and the sheet builds what it needs as it did before.
+ */
+@Composable
+fun PrewarmNowPlayingCanvas(song: Song?, windowWidth: Dp, enabled: Boolean) {
+    if (song == null) return
+    val url = rememberCanvasArtwork(song)
+        ?.takeUnless { showsMusicVideo(song) }
+        ?.nowPlayingRendition(playerFillsWindow(windowWidth))
+        ?.url
+    // Building a player is 40-50ms on main: never while a list is being flung.
+    val scrolling = LocalArtworkScrolling.current
+    val nowScrolling = scrolling()
+    LaunchedEffect(url, enabled, nowScrolling) {
+        if (url == null || !enabled || nowScrolling) return@LaunchedEffect
+        delay(CANVAS_PREWARM_SETTLE_MS)
+        PlayerPlatform.host.prewarmCanvas(url)
+    }
 }
 
 /** Both videos use one keyed call site within the same artwork layout. */

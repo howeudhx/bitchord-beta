@@ -82,6 +82,14 @@ interface PlayerHost {
     fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier)
 
     /**
+     * Builds the player a clip at [url] will need, before anything shows it, so
+     * opening the player finds it built rather than paying 40-50ms of decoder
+     * setup on the first frames of the move that opens it. Platforms that build
+     * one per view have nothing to do here.
+     */
+    fun prewarmCanvas(url: String) = Unit
+
+    /**
      * Whether this platform shows a music video's picture over the playing
      * audio. False keeps every video surface out of the player altogether.
      */
@@ -442,7 +450,7 @@ class CanvasVideoSpec(
     val onCoverChanged: (Float) -> Unit,
     val bottomFade: Float,
     val bottomFadeEndPx: Float?,
-    val pausedForTransition: Boolean,
+    val pausedForTransition: () -> Boolean,
     val resumeDelayMs: Long,
     val startPositionMs: Long,
     val revealInstantly: Boolean,
@@ -493,7 +501,12 @@ fun CanvasArtworkPlayer(
     onCoverChanged: (Float) -> Unit = {},
     bottomFade: Float = 0f,
     bottomFadeEndPx: Float? = null,
-    pausedForTransition: Boolean = false,
+    /**
+     * Whether to hold the clip still, asked rather than passed: a drag flips it
+     * twice, and a value here would recompose this player and the screen around
+     * it at both ends of every move. Read where it lands, on the frame it flips.
+     */
+    pausedForTransition: () -> Boolean = { false },
     /** How long the clip holds still after [pausedForTransition] lifts before it plays on. */
     resumeDelayMs: Long = 0L,
     /** Where in the clip to start — a still's position, so its first frame is that still. */
@@ -537,8 +550,9 @@ fun CanvasArtworkPlayer(
             // whoever hosts it: the texture it draws into is composited on
             // every scroll frame, and a decoder feeding it is what turns a
             // scroll into dropped frames. Callers that already pause on their
-            // own add to this; it never resumes one they stopped.
-            pausedForTransition = pausedForTransition || scrolling() || lowDetail,
+            // own add to this; it never resumes one they stopped. Asked, not
+            // read: the answer is taken on the frame it changes.
+            pausedForTransition = { pausedForTransition() || scrolling() || lowDetail },
             resumeDelayMs = resumeDelayMs,
             startPositionMs = startPositionMs,
             revealInstantly = revealInstantly,

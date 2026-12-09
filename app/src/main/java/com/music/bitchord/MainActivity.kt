@@ -325,6 +325,7 @@ import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.ui.screens.MoodGridPage
+import com.music.bitchord.ui.player.PrewarmNowPlayingCanvas
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
 import com.music.bitchord.ui.player.QueueBulkAction
@@ -4444,6 +4445,10 @@ private fun BitChordApp(
                 }
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
+                // The bar is on screen long before the sheet is: build the clip's
+                // player here, so opening the sheet finds one instead of making
+                // it on the way up — see [PrewarmNowPlayingCanvas].
+                PrewarmNowPlayingCanvas(player.song, windowWidth, enabled = !showNowPlaying)
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

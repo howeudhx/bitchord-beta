@@ -26,10 +26,12 @@ import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,8 +69,8 @@ import com.music.bitchord.data.Http
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasCache
 import com.music.bitchord.data.settings.AppSettings
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -218,8 +220,13 @@ internal fun AndroidCanvasArtworkPlayer(
      * slide for the same frame budget; the stutter that produced this flag was
      * the decode, not the animation. The clip keeps its last frame on screen
      * while paused, so there is nothing to fade back in once it lifts.
+     *
+     * Asked rather than passed as a value: a drag of the sheet and a list scroll
+     * both flip it, and reading it where it lands (see [pausedNow]) pauses on
+     * the frame the gesture starts without recomposing this player — or any
+     * screen above it — to carry a boolean.
      */
-    pausedForTransition: Boolean = false,
+    pausedForTransition: () -> Boolean = { false },
     /** See [CanvasArtworkPlayer]'s parameter of the same name. */
     resumeDelayMs: Long = 0L,
     startPositionMs: Long = 0L,
@@ -253,7 +260,12 @@ internal fun AndroidCanvasArtworkPlayer(
     val currentAlignPortraitTop by rememberUpdatedState(alignPortraitTop)
     val currentPortraitRevealBounds by rememberUpdatedState(portraitRevealBounds)
     val currentPresentationAlpha by rememberUpdatedState(presentationAlpha)
-    val currentPausedForTransition by rememberUpdatedState(pausedForTransition)
+    // Where the pause lands: read on demand (here and in the effects below), so
+    // flipping it costs a snapshot read, not a recomposition of the screen. The
+    // lambda itself is kept current, so a caller that rebuilds it on every
+    // recomposition (they all capture state) still pauses on the latest.
+    val pausedSource by rememberUpdatedState(pausedForTransition)
+    val pausedNow = remember { derivedStateOf { pausedSource() } }
     val reportAspect by rememberUpdatedState(onAspectRatioChanged)
     val currentStartPositionMs by rememberUpdatedState(startPositionMs)
     val currentResumeDelayMs by rememberUpdatedState(resumeDelayMs)
@@ -262,7 +274,17 @@ internal fun AndroidCanvasArtworkPlayer(
     val gate = remember { ResumeGate() }
 
     val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown, url) else null
-    val player = if (nowPlaying) owned?.player ?: return else remember { newCanvasDecoder(context) }
+    val player = if (nowPlaying) owned?.player else remember { newCanvasDecoder(context) }
+    if (player == null) {
+        // Only a layout switch gets here, for the one apply pass in which both
+        // slots are still leased by the clips on their way out. Nothing is
+        // drawn: the still art carries those frames, and the lease arrives as
+        // the slot frees — see [rememberNowPlayingDecoder]. Prewarming the
+        // player from the bar that opens the sheet is what keeps the opening
+        // move out of this branch.
+        Box(modifier)
+        return
+    }
 
     fun confirmTextureFrame(surface: SurfaceTexture): Boolean {
         if (owned?.closed == true) return false
@@ -381,15 +403,20 @@ internal fun AndroidCanvasArtworkPlayer(
     // regardless of playback state, so coming back from background always has
     // a surface ready and `onRenderedFirstFrame()` fires naturally.
     val foreground = rememberIsForeground()
-    LaunchedEffect(foreground, pausedForTransition) {
-        val play = foreground && !pausedForTransition
-        val afterTransition = gate.heldForTransition
-        gate.heldForTransition = pausedForTransition
-        // Held a moment longer on the way out of a transition, if asked: the
-        // player has only just settled, and the clip starting with it reads
-        // as part of the movement rather than as the clip.
-        if (play && afterTransition && currentResumeDelayMs > 0L) delay(currentResumeDelayMs)
-        player.playWhenReady = play
+    // Collected, not keyed: a drag of the sheet flips this twice, and each flip
+    // must reach the decoder on the frame it happens rather than after a
+    // recomposition of the player and the screen around it.
+    LaunchedEffect(foreground) {
+        snapshotFlow { pausedNow.value }.collectLatest { paused ->
+            val afterTransition = gate.heldForTransition
+            gate.heldForTransition = paused
+            // Held a moment longer on the way out of a transition, if asked: the
+            // player has only just settled, and the clip starting with it reads
+            // as part of the movement rather than as the clip.
+            val play = foreground && !paused
+            if (play && afterTransition && currentResumeDelayMs > 0L) delay(currentResumeDelayMs)
+            player.playWhenReady = play
+        }
     }
 
     // The frame on screen, kept for the caller to stand in for the clip while
@@ -470,11 +497,11 @@ internal fun AndroidCanvasArtworkPlayer(
     // while the clip holds still, whose next frame would be this one again.
     LaunchedEffect(
         rendered, refreshFrameEveryMs, frameCapturePx, clipAspect, contentMode, alignPortraitTop,
-        isPlaying, pausedForTransition,
+        isPlaying,
     ) {
         val interval = refreshFrameEveryMs ?: return@LaunchedEffect
         if (frameCapturePx <= 0) return@LaunchedEffect
-        if (!rendered || !isPlaying || pausedForTransition) return@LaunchedEffect
+        if (!rendered || !isPlaying) return@LaunchedEffect
         // A clip that has not changed colour has nothing to report. Sixteen
         // pixels of each frame are compared with the last one handed on, and
         // the readback backs off (to four times the interval) while they match,
@@ -485,6 +512,10 @@ internal fun AndroidCanvasArtworkPlayer(
         var lastSignature = 0L
         while (isActive) {
             delay(wait)
+            // A clip held for a transition paints no new frame, so its next
+            // frame would be this one again. Asked here rather than keyed on,
+            // so a move neither restarts this loop nor recomposes for it.
+            if (pausedNow.value) continue
             val view = textureView ?: continue
             val frame = view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
                 ?: continue
@@ -593,7 +624,7 @@ internal fun AndroidCanvasArtworkPlayer(
                         pendingTextureFrame = null
                         if (owned?.released == true) return true
                         // Going with the player — see [Teardown.orphan].
-                        if (currentPausedForTransition || teardown.disposed) {
+                        if (pausedNow.value || teardown.disposed) {
                             teardown.orphan = surface
                             return false
                         }
@@ -1287,20 +1318,28 @@ private fun rememberNowPlayingDecoder(
     teardown: Teardown,
     url: String?,
 ): NowPlayingCanvasDecoders.Lease? {
-    var lease by remember(context) { mutableStateOf<NowPlayingCanvasDecoders.Lease?>(null) }
+    // Leased while composing, not from an effect: an effect runs only after the
+    // frame is composed, so the surface this player paints into was being built
+    // a frame or two into the open, in the middle of the move. A player left
+    // warm by the bar that opened the sheet (see NowPlayingCanvasDecoders
+    // .prewarm) or by a clip that just closed makes this a lookup.
+    var lease by remember(context) { mutableStateOf(NowPlayingCanvasDecoders.open(context, url)) }
     // Read, not keyed on: the clip can change without the decoder being rebuilt.
     val currentUrl by rememberUpdatedState(url)
     LaunchedEffect(context) {
-        // Do not allocate a third player during the apply pass of a layout switch.
+        // Only the hard cap leaves this to the effect: both slots still leased
+        // while this one mounts, which is the apply pass of a layout switch.
+        if (lease != null) return@LaunchedEffect
         NowPlayingCanvasDecoders.awaitCapacity()
-        val opened = NowPlayingCanvasDecoders.open(context, currentUrl) ?: return@LaunchedEffect
-        try {
-            lease = opened
-            awaitCancellation()
-        } finally {
+        lease = NowPlayingCanvasDecoders.open(context, currentUrl) ?: return@LaunchedEffect
+    }
+    DisposableEffect(lease) {
+        val held = lease
+        onDispose {
+            if (held == null) return@onDispose
             teardown.disposed = true
             // The surface stays orphaned until the deferred release has let go of it.
-            opened.close { teardown.releaseOrphan() }
+            held.close { teardown.releaseOrphan() }
         }
     }
     return lease

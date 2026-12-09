@@ -162,6 +162,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) = AndroidCanvasVideo(spec, modifier)
 
+    override fun prewarmCanvas(url: String) = NowPlayingCanvasDecoders.prewarm(app, url)
+
     override val musicVideoSupported: Boolean get() = true
 
     @Composable

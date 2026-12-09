@@ -787,7 +787,7 @@ fun fullBleedArtworkAvailable(windowWidth: Dp): Boolean =
  * Whether a player given the whole of a window this wide is still narrow enough
  * to run its artwork edge to edge.
  */
-private fun playerFillsWindow(windowWidth: Dp): Boolean =
+internal fun playerFillsWindow(windowWidth: Dp): Boolean =
     windowWidth <= PLAYER_MAX_WIDTH + PLAYER_GUTTER * 2
 
 /**
@@ -2582,7 +2582,7 @@ fun NowPlayingScreen(
                             onClipResumed = onClipResumed,
                             // A clip decoding behind a player on its way to the
                             // bar is work nobody sees — see [dockMoving].
-                            pausedForTransition = sleeveMoving() || overlayOpen.value,
+                            pausedForTransition = { sleeveMoving() || overlayOpen.value },
                             sleeveShape = landscapeArtShape,
                             // Let go of on the way to the mini player, whose
                             // cover sits flat in its bar.
@@ -3037,9 +3037,11 @@ fun NowPlayingScreen(
                             // Not for the drawers, popups and ⋯ menu over a
                             // full-screen Spotify Canvas, though: that is the whole
                             // screen, and keeps playing under them, blurred live.
-                            pausedForTransition = sleeveMoving() ||
-                                (overlayOpen.value && !fullscreen) ||
-                                (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas),
+                            pausedForTransition = {
+                                sleeveMoving() ||
+                                    (overlayOpen.value && !fullscreen) ||
+                                    (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas)
+                            },
                             // Spotify's 9:16 Canvas is the phone background, so it
                             // covers every edge. Other providers retain the contained
                             // portrait treatment introduced for motion cover art.
@@ -4131,12 +4133,11 @@ fun NowPlayingScreen(
                                             canvas = clip,
                                             isPlaying = isPlaying,
                                             // Pause as soon as the panels ask for the collapse.
-                                            pausedForTransition = sleeveMoving() ||
-                                                overlayOpen.value ||
-                                                (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas),
-                                            // Held a beat past the movement: see
-                                            // [CANVAS_RESUME_SETTLE_MS].
-                                            resumeDelayMs = if (standby) 0L else CANVAS_RESUME_SETTLE_MS,
+                                            pausedForTransition = {
+                                                sleeveMoving() ||
+                                                    overlayOpen.value ||
+                                                    (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas)
+                                            },
                                             presentationAlpha = {
                                                 if (gesturePair() != null || stillTakesOver()) 0f
                                                 else if (standby) 1f
