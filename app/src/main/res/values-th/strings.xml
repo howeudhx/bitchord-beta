@@ -1633,8 +1633,8 @@
     <string name="certificate_replace_title">เปลี่ยนใบรับรอง</string>
     <string name="certificate_replace_body">ในกรณีที่ใบรับรองยังอยู่ในสถานะที่เหมาะสม ส่วนนี้อาจไม่จำเป็น แต่หากมีเรื่องของ ID ที่แตกต่างออกไป ก็พิจารณาตามความเหมาะสม</string>
     <string name="certificate_lapsed_days">หมดอายุมา %1$d วันแล้ว — แอปจะช้าลงทุกวัน และวันที่ 5 จะฟังเพลงไม่ได้</string>
-    <string name="certificate_lock_title">ฟังเพลงไม่ได้แล้ว</string>
-    <string name="certificate_lock_body">ใบรับรองหมดอายุมา %1$d วันแล้ว ใส่ใบรับรองที่ใช้ได้เพื่อเปิดเพลงอีกครั้ง</string>
+    <string name="certificate_lock_title">ใช้งานแอปไม่ได้</string>
+    <string name="certificate_lock_body">ใบรับรองหมดอายุแล้ว และถ้าไม่มีใบรับรองที่ใช้ได้ ก็ใช้งานอะไรในแอปไม่ได้เลย ใส่ใบรับรองที่ยังไม่หมดอายุเพื่อกลับมาใช้งานอีกครั้ง</string>
     <string name="certificate_lock_action">ใส่ใบรับรอง</string>
     <string name="certificate_enter_title">ใส่ใบรับรอง</string>
     <string name="certificate_enter_body">วาง ID ของใบรับรองที่ออกให้คุณ ระบบจะตรวจกับรายการของผู้ออกก่อนบันทึก</string>

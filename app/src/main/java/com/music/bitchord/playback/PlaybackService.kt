@@ -1473,12 +1473,12 @@ class PlaybackService : MediaLibraryService() {
                 .apply { setSmallIcon(R.drawable.ic_notification_logo) },
         )
 
-        // The lapse reaches its fifth day while the app is open often enough to
-        // matter, so the running track is stopped from here rather than waiting
-        // for the next play. CertificateStore sleeps to the exact moment.
+        // The certificate can lapse while the app is open, so the running track
+        // is stopped from here rather than waiting for the next play — and from
+        // the same moment nothing starts it again: see SessionPlayer.play().
         CertificateStore.load(this)
         scope.launch {
-            CertificateStore.listeningLocked.collect { locked ->
+            CertificateStore.accessLocked.collect { locked ->
                 if (locked) player?.pause()
             }
         }
@@ -9263,6 +9263,11 @@ class PlaybackService : MediaLibraryService() {
         private fun locked(): Boolean = ListenTogether.state.value.controlsLocked
 
         override fun play() {
+            // No certificate, no music: the app is closed behind the
+            // certificate page, and a notification button, a headset key or a
+            // car remote must not be the way round it. See
+            // [CertificateStore.accessLocked].
+            if (CertificateStore.accessLocked.value) return
             // Locked, this plays only here — the party carries on untouched and
             // this device rejoins it wherever it has got to. See
             // [PartySync.onLockedTransport], which owns that catch-up.

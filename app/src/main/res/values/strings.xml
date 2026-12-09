@@ -1564,8 +1564,8 @@
     <string name="certificate_replace_title">Replace certificate</string>
     <string name="certificate_replace_body">While the certificate is in good standing this part is not needed, but if a different ID is involved, judge it as the case allows.</string>
     <string name="certificate_lapsed_days">Expired for %1$d days — the app gets slower every day, and listening ends on day 5.</string>
-    <string name="certificate_lock_title">Listening is off</string>
-    <string name="certificate_lock_body">The certificate has been expired for %1$d days. Enter a valid certificate to play music again.</string>
+    <string name="certificate_lock_title">The app is locked</string>
+    <string name="certificate_lock_body">The certificate has expired, and without a usable one nothing in the app can be used. Enter a certificate that has not expired to use it again.</string>
     <string name="certificate_lock_action">Enter certificate</string>
     <string name="certificate_enter_title">Enter certificate</string>
     <string name="certificate_enter_body">Paste the ID this certificate was issued under. It is checked against the issuer list before it is saved.</string>

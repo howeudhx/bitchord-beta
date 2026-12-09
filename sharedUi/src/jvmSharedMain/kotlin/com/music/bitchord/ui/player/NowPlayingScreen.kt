@@ -444,6 +444,16 @@ private fun LegacyMeshBackdrop(
 /** How long a full-screen Spotify Canvas holds still after the player has opened. */
 private const val SPOTIFY_CANVAS_RESUME_DELAY_MS = 1_000L
 
+/**
+ * How long every other cover clip holds its frame after the sleeve stops.
+ *
+ * Without it the clip restarted on the last frames of the movement, so the
+ * decoder's start-up — a seek and a first frame — landed inside the very
+ * animation it was supposed to follow. The still stands in until the clip
+ * paints, so nothing blinks while it waits.
+ */
+private const val CANVAS_RESUME_SETTLE_MS = 120L
+
 /** How long an outgoing Spotify Canvas takes to fade back to its cover once an AutoMix starts. */
 private const val AUTOMIX_CANVAS_RETIRE_MS = 700
 
@@ -2214,12 +2224,26 @@ fun NowPlayingScreen(
     // trip — as the sheet leaves fully open and as it gets back — rather than
     // on each frame between.
     //
+    // Read off the sheet's own fraction rather than [docking]: that one asks
+    // where on screen the sleeve has to fly to, so it answers "not moving"
+    // until the bar's cover has been placed, and always when there is no cover
+    // there to fly to. Those are the frames a clip used to decode through —
+    // the whole of a run's first open, before the bar has been laid out once.
+    //
     // What it is for: a clip decoding behind the player while the artwork is
     // flying is work nobody can see — the player is fading out round it — and
     // it was costing frames of exactly the movement the eye is on. Paused for
     // the trip, as for the collapse into the lyrics or the queue; a paused
     // clip keeps its last frame, so nothing blinks.
-    val dockMoving by remember { derivedStateOf { docking() } }
+    val dockMoving by remember {
+        derivedStateOf {
+            // [docking] as before, and the sheet's own travel as well: that is
+            // known from the frame the sheet is placed, where [docking] waits
+            // for the bar's cover to have been measured first — and a player
+            // opened from a bar that never had one is never "docking" at all.
+            dock != null && (docking() || (dock.offset() != null && dock.openFraction() < 1f))
+        }
+    }
     // The rest of the player gets out of the way a little ahead of the artwork,
     // so the cover lands on the bar rather than on a ghost of the player.
     val dockFade: () -> Float = { ((dockT() - DOCK_FADE_LEAD) / (1f - DOCK_FADE_LEAD)).coerceIn(0f, 1f) }
@@ -2246,10 +2270,18 @@ fun NowPlayingScreen(
     val stillClip = canvas?.takeIf { !clipFullscreen }
     val stillUrl = stillClip?.url
     fun still(): CanvasStill? = CanvasStills.current?.takeIf { it.url == stillUrl }
-    // The moves the still is for. Not the drawers and popups, under which the
-    // clip pauses but nothing moves.
-    val stillMoving = collapseStarted || dockMoving || lyricsOpen || queueOpen || queueDragging
+    // The moves the still is for, and the moves the clip holds still for: one
+    // list, because a move missing from one of them is a clip decoding through
+    // it. Not the drawers and popups, under which the clip pauses but nothing
+    // moves.
+    //
+    // The queue's slide counts whole, not just the drag under the finger:
+    // released, it settles on an animation of its own after [queueDragging]
+    // goes false, and the clip used to restart inside that settle.
     val queueArtworkMoving by remember { derivedStateOf { queueSlide.floatValue > 0f } }
+    fun sleeveMoving(): Boolean = collapseStarted || dockMoving || lyricsOpen ||
+        queueOpen || queueDragging || queueArtworkMoving
+    val stillMoving = sleeveMoving()
     val gestureArtwork = dockMoving || (!lyricsOpen && (queueDragging || queueOpen || queueArtworkMoving))
     val gesturePair = pair?.takeIf { it.usesGestureSleeve(gestureArtwork) }
 
@@ -2290,7 +2322,7 @@ fun NowPlayingScreen(
     // Whether the still is on screen in the clip's place: while it moves, and
     // until the clip has painted the same frame again.
     fun stillTakesOver(): Boolean = still() != null && CanvasStills.fresh &&
-        (collapseStarted || dockMoving || lyricsOpen || queueOpen || queueDragging || !canvasRendered)
+        (sleeveMoving() || !canvasRendered)
     // A portrait still is the clip's whole picture, not the banner's square:
     // top-aligned across the player's width, as the clip is contained, and as
     // tall. Read off the still, which is there before a reopened clip knows
@@ -2543,7 +2575,7 @@ fun NowPlayingScreen(
                             onClipResumed = onClipResumed,
                             // A clip decoding behind a player on its way to the
                             // bar is work nobody sees — see [dockMoving].
-                            pausedForTransition = dockMoving || overlayOpen.value,
+                            pausedForTransition = sleeveMoving() || overlayOpen.value,
                             sleeveShape = landscapeArtShape,
                             // Let go of on the way to the mini player, whose
                             // cover sits flat in its bar.
@@ -2998,8 +3030,8 @@ fun NowPlayingScreen(
                             // Not for the drawers, popups and ⋯ menu over a
                             // full-screen Spotify Canvas, though: that is the whole
                             // screen, and keeps playing under them, blurred live.
-                            pausedForTransition = lyricsOpen || queueOpen || queueDragging ||
-                                collapseStarted || dockMoving || (overlayOpen.value && !fullscreen) ||
+                            pausedForTransition = sleeveMoving() ||
+                                (overlayOpen.value && !fullscreen) ||
                                 (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas),
                             // Spotify's 9:16 Canvas is the phone background, so it
                             // covers every edge. Other providers retain the contained
@@ -3047,7 +3079,11 @@ fun NowPlayingScreen(
                             // A full-screen Spotify Canvas holds its frame for a beat
                             // once the player has come all the way up, rather than
                             // setting off with the end of the movement.
-                            resumeDelayMs = if (!standby && fullscreen) SPOTIFY_CANVAS_RESUME_DELAY_MS else 0L,
+                            resumeDelayMs = when {
+                                standby -> 0L
+                                fullscreen -> SPOTIFY_CANVAS_RESUME_DELAY_MS
+                                else -> CANVAS_RESUME_SETTLE_MS
+                            },
                             startPositionMs = stillStart?.positionMs ?: 0L,
                             revealInstantly = standby || stillStart != null,
                             captureStill = if (standby) captureStandby(clip) else
@@ -4086,9 +4122,12 @@ fun NowPlayingScreen(
                                             canvas = clip,
                                             isPlaying = isPlaying,
                                             // Pause as soon as the panels ask for the collapse.
-                                            pausedForTransition = lyricsOpen || queueOpen || queueDragging ||
-                                                collapseStarted || dockMoving || overlayOpen.value ||
+                                            pausedForTransition = sleeveMoving() ||
+                                                overlayOpen.value ||
                                                 (standby && pair?.started != true) || (!standby && freezeOutgoingCanvas),
+                                            // Held a beat past the movement: see
+                                            // [CANVAS_RESUME_SETTLE_MS].
+                                            resumeDelayMs = if (standby) 0L else CANVAS_RESUME_SETTLE_MS,
                                             presentationAlpha = {
                                                 if (gesturePair != null || stillTakesOver()) 0f
                                                 else if (standby) 1f

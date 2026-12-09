@@ -199,15 +199,18 @@ object CertificateStore {
     private val _expiredSince = MutableStateFlow<Long?>(null)
     val expiredSince: StateFlow<Long?> = _expiredSince.asStateFlow()
 
-    /** True once the lapse passed [LISTENING_LOCK_DAYS]: no track starts. */
-    private val _listeningLocked = MutableStateFlow(false)
-    val listeningLocked: StateFlow<Boolean> = _listeningLocked.asStateFlow()
+    /**
+     * The app as a whole, not just the player. An expired certificate ends
+     * access to the app: this is the gate over every screen, and the only way
+     * back is the certificate page — nothing starts a track while it is set.
+     */
+    private val _accessLocked = MutableStateFlow(false)
+    val accessLocked: StateFlow<Boolean> = _accessLocked.asStateFlow()
 
     /** Lives as long as the process; the ticker is the only thing that uses it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var slowJob: Job? = null
     private var expiryJob: Job? = null
-    private var lockJob: Job? = null
 
     @Volatile
     private var loaded = false
@@ -259,7 +262,13 @@ object CertificateStore {
     fun daysLapsed(now: Long = System.currentTimeMillis()): Long =
         daysBetween(_expiredSince.value, now)
 
-    /** True while an expired certificate is past its listening grace. */
+    /**
+     * True while an expired certificate is past its listening grace.
+     *
+     * The grace is the older second gate and no longer decides anything: access
+     * closes on the day the certificate lapses ([accessLocked]). Kept because
+     * the ladder's own arithmetic is what the lapse tests pin down.
+     */
     fun isListeningLocked(now: Long = System.currentTimeMillis()): Boolean =
         lockReached(_expiredSince.value, now)
 
@@ -358,6 +367,8 @@ object CertificateStore {
                 _certificate.value = null
                 expiryJob?.cancel()
                 AppSettings.setOptimizationSuspended(true)
+                // No certificate is no access: the same gate as an expired one.
+                lockAccess()
                 return@withContext true
             }
             val now = System.currentTimeMillis()
@@ -700,7 +711,7 @@ object CertificateStore {
         if (certificate.expired) {
             val since = lapseStart(context, certificate)
             _expiredSince.value = since
-            watchListeningLock(since)
+            lockAccess()
             startAutoSlow(context)
         } else {
             stopAutoSlow()
@@ -727,29 +738,23 @@ object CertificateStore {
 
     private fun clearLapse(context: Context) {
         _expiredSince.value = null
-        _listeningLocked.value = false
-        lockJob?.cancel()
-        lockJob = null
+        _accessLocked.value = false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putLong(KEY_EXPIRED_SINCE, 0L)
             .apply()
     }
 
     /**
-     * Ends listening when the lapse reaches [LISTENING_LOCK_DAYS], including
-     * while the app is open: the job sleeps to the moment and flips the flag,
-     * and the lock over the app reads the same flag.
+     * Closes the app while the certificate stays expired, and [clearLapse] is
+     * the other half: the first valid certificate read reopens it.
+     *
+     * No grace period first. The lapse used to cost performance and end
+     * listening on day [LISTENING_LOCK_DAYS]; it now ends access to the app on
+     * the day it happens, and the certificate page under this gate is the only
+     * way back.
      */
-    private fun watchListeningLock(since: Long) {
-        lockJob?.cancel()
-        lockJob = null
-        _listeningLocked.value = lockReached(since, System.currentTimeMillis())
-        if (_listeningLocked.value) return
-        val lockAt = since + LISTENING_LOCK_DAYS * DAY_MS
-        lockJob = scope.launch {
-            delay((lockAt - System.currentTimeMillis()).coerceAtLeast(0L))
-            _listeningLocked.value = true
-        }
+    private fun lockAccess() {
+        _accessLocked.value = true
     }
 
     private fun save(context: Context, certificate: Certificate) {

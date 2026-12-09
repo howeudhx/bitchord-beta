@@ -96,6 +96,10 @@ internal fun CertificateExpiryGate() {
     val rejected by CertificateStore.rejected.collectAsStateWithLifecycle()
     val termsRequested by CertificateNotice.termsRequested.collectAsStateWithLifecycle()
     var noticeAcknowledged by rememberSaveable { mutableStateOf(CertificateStore.expiryNoticeAcknowledged) }
+    // Locked, the gate below says it once, in full and with the way out: a
+    // second dialog offering "continue without one" would be a lie now that
+    // continuing is not possible.
+    val accessLocked by CertificateStore.accessLocked.collectAsStateWithLifecycle()
     var updateNotice by rememberSaveable { mutableStateOf(false) }
 
     // Every entry checks the certificate: the first resume of a run always
@@ -119,7 +123,7 @@ internal fun CertificateExpiryGate() {
     // for, and the notice says so in those words. A device with no ID of its
     // own is not missing anything — it runs on the free list's first entry.
     val missing = certificate == null && rejected
-    if ((expired || missing) && !noticeAcknowledged) {
+    if ((expired || missing) && !noticeAcknowledged && !accessLocked) {
         AlertDialog(
             onDismissRequest = {
                 // Reading it and moving on adds no step: only the button does.
@@ -209,6 +213,9 @@ internal fun CertificateExpiryGate() {
 @Composable
 internal fun CertificateFrameTax() {
     val level by CertificateStore.penaltyLevel.collectAsStateWithLifecycle()
+    // Locked, the certificate page is the only thing on screen and the only way
+    // out of the app: it is not made to stutter as well.
+    val accessLocked by CertificateStore.accessLocked.collectAsStateWithLifecycle()
 
     // No held start and no spinner: the lapse is paid while the app is used, so
     // the frame it is noticed on is already the first slow one. A screen that
@@ -221,7 +228,7 @@ internal fun CertificateFrameTax() {
     // touches posted for that frame waiting behind it. A coroutine resumed by
     // Compose's frame clock cannot promise that order.
     val currentLevel = rememberUpdatedState(level)
-    if (level > 0) {
+    if (level > 0 && !accessLocked) {
         DisposableEffect(Unit) {
             val choreographer = Choreographer.getInstance()
             var stopped = false
@@ -272,24 +279,18 @@ internal fun CertificateFrameTax() {
 }
 
 /**
- * The end of the grace: once an expired certificate is [CertificateStore.LISTENING_LOCK_DAYS]
- * days old, no track starts and this says why, with the one way out — a valid
- * ID — one press away. Nothing under it is reachable while it is up, and the
- * service pauses on the same flag, so a resume from the notification or a
- * headset key comes back to this screen rather than to music.
+ * The app closed for an expired certificate: from the day it lapses nothing in
+ * the app can be used, and this says why with the one way out — a valid ID —
+ * one press away. Nothing under it is reachable while it is up, and the service
+ * refuses to start a track on the same flag, so a resume from the notification
+ * or a headset key comes back to this screen rather than to music.
  */
 @Composable
-internal fun CertificateListeningGate() {
+internal fun CertificateAccessGate() {
     val context = LocalContext.current
     remember(context) { CertificateStore.load(context) }
-    val locked by CertificateStore.listeningLocked.collectAsStateWithLifecycle()
+    val locked by CertificateStore.accessLocked.collectAsStateWithLifecycle()
     if (!locked) return
-    val days by produceState(CertificateStore.daysLapsed()) {
-        while (true) {
-            value = CertificateStore.daysLapsed()
-            delay(60 * 1000L)
-        }
-    }
     var entering by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
@@ -326,7 +327,7 @@ internal fun CertificateListeningGate() {
                 )
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    text = stringResource(R.string.certificate_lock_body, days),
+                    text = stringResource(R.string.certificate_lock_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

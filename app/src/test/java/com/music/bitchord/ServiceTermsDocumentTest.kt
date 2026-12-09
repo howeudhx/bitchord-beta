@@ -46,7 +46,10 @@ class ServiceTermsDocumentTest {
         // The standfirst plus หมวดที่ ๑ to ๕.
         assertEquals(6, blocks.filterIsInstance<TermsBlock.Subtitle>().size)
         assertEquals(5, blocks.filterIsInstance<TermsBlock.Heading>().size)
-        assertEquals(15, blocks.filterIsInstance<TermsBlock.Body>().size)
+        assertEquals(17, blocks.filterIsInstance<TermsBlock.Body>().size)
+        // The closing status block and the line under it.
+        assertEquals(1, blocks.filterIsInstance<TermsBlock.Facts>().size)
+        assertEquals(1, blocks.filterIsInstance<TermsBlock.Caps>().size)
 
         val headings = blocks.filterIsInstance<TermsBlock.Subtitle>().map { it.text }
         listOf("๑", "๒", "๓", "๔", "๕").forEach { numeral ->
@@ -74,12 +77,14 @@ class ServiceTermsDocumentTest {
     @Test
     fun document_keepsTheSubstantiveClauses() {
         // The parts a consent screen must not quietly lose: the no-commercial-
-        // use undertaking, the withdrawal right, and the loss of optimization
-        // once the certificate ends.
+        // use undertaking, the withdrawal right, and the end of access — not
+        // merely the end of the optimization — once the certificate lapses.
         listOf(
             "จะมิได้ถูกนำไปใช้เพื่อการแสวงหาผลประโยชน์ในเชิงพาณิชย์",
             "มีสิทธิโดยสมบูรณ์ในการเพิกถอนความยินยอม",
             "จะถูกระงับและยุติการบังคับใช้ลงโดยอัตโนมัติในทันที",
+            "แอปพลิเคชันที่เกี่ยวข้องจะไม่สามารถใช้งานได้",
+            "ผู้ใช้งานที่ไม่มีใบรับรองที่ใช้ได้ก็ใช้งานแอปพลิเคชันไม่ได้เช่นกัน",
             "ขอสงวนสิทธิ์ในการปฏิเสธความรับผิดชอบทั้งปวงในทุกกรณี",
         ).forEach { clause -> assertTrue("missing clause: $clause", document.contains(clause)) }
     }

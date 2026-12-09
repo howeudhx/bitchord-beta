@@ -88,7 +88,7 @@ import kotlinx.coroutines.withContext
 internal object ServiceTerms {
 
     /** Raise when the shipped document changes in substance. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     private const val ASSET = "legal/service_terms.md"
 

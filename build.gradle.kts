@@ -41,7 +41,7 @@ buildscript {
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["bitchordVersionCode"] = 76
+extra["bitchordVersionCode"] = 77
 extra["bitchordVersionName"] = "1.0.4"
 
 /*
@@ -64,7 +64,7 @@ extra["bitchordVersionName"] = "1.0.4"
  * the phone compares the watch's installed APK with the one it carries, so a
  * beta watch app shows "Update available" as soon as the phone has the release.
  */
-extra["bitchordBetaSuffix"] = "beta9"
+extra["bitchordBetaSuffix"] = "beta10"
 
 plugins {
     id("com.android.application") version "8.10.1" apply false
