@@ -16,12 +16,33 @@ internal object NowPlayingCanvasDecoders {
     private val inUse = MutableStateFlow(0)
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** The one stopped decoder still being held for the clip it was showing. */
+    private var warm: Warm? = null
+
+    private class Warm(val player: ExoPlayer, val url: String?, val task: Runnable)
+
     suspend fun awaitCapacity() {
         inUse.first { it < MAX_DECODERS }
     }
 
-    fun open(context: Context): Lease? {
+    fun open(context: Context, url: String?): Lease? {
         if (inUse.value >= MAX_DECODERS) return null
+        // The clip that was closed a moment ago comes back with its own player:
+        // a drag of the sheet let go halfway and carried on, or the player shut
+        // and opened again. Building one costs the first frame of the move
+        // (40-50ms of ExoPlayer setup on main), taking this one back costs a
+        // prepare on a player whose surface is already configured.
+        val previous = warm
+        warm = null
+        val reused = previous?.takeIf { url != null && it.url == url }?.player
+        if (previous != null) {
+            mainHandler.removeCallbacks(previous.task)
+            if (reused == null) mainHandler.post(previous.task)
+        }
+        if (reused != null) {
+            inUse.value++
+            return Lease(reused) { inUse.value-- }
+        }
         val player = runCatching { newCanvasDecoder(context) }.getOrNull() ?: return null
         inUse.value++
         return Lease(player) { inUse.value-- }
@@ -50,17 +71,25 @@ internal object NowPlayingCanvasDecoders {
             } finally {
                 returnSlot()
             }
+            val task = Runnable {
+                if (warm?.player === player) warm = null
+                releaseCanvasDecoder(player)
+                released = true
+                afterRelease()
+            }
+            // One player is kept past its lease, and only one: any earlier one
+            // retires on the spot (the same work its own timer would have done a
+            // second later), so a run of opens can no longer leave more than one
+            // stopped decoder behind per slot.
+            warm?.let { stale ->
+                mainHandler.removeCallbacks(stale.task)
+                mainHandler.post(stale.task)
+            }
+            warm = Warm(player, player.currentMediaItem?.localConfiguration?.uri?.toString(), task)
             // Deferred so a clip that is coming straight back keeps its decoder warm;
             // the teardown itself runs on the worker, so it no longer has to wait for
             // the mix to stop animating before it can run.
-            mainHandler.postDelayed(
-                {
-                    releaseCanvasDecoder(player)
-                    released = true
-                    afterRelease()
-                },
-                DEFERRED_RELEASE_MS,
-            )
+            mainHandler.postDelayed(task, DEFERRED_RELEASE_MS)
         }
     }
 }

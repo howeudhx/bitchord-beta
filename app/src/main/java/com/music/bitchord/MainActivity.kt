@@ -850,12 +850,6 @@ private fun BitChordApp(
      * it can tell the picture is already in and not ask for a second.
      */
     val playerStillRequest = remember { intArrayOf(0) }
-    /**
-     * The player live instead, while it is a full-screen Spotify Canvas: that
-     * keeps playing under the ⋯ menu, and a still of it would freeze under the
-     * panel. Recorded only while that is the case — see the player's sheet.
-     */
-    val livePlayerBackdrop = rememberLayerBackdrop()
     var playerLiveCanvas by remember { mutableStateOf(false) }
     /**
      * The same for a ⋮ or ⋯ menu over a page: a still of everything under it —
@@ -5076,8 +5070,17 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         // Where the app is holding the player, if it is — see
-                        // [PlayerSheetMotion.contentOffsetPx]. Placement only.
-                        .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
+                        // [PlayerSheetMotion.contentOffsetPx]. A translation in
+                        // the draw phase, not an `offset {}`: the held travel
+                        // changes on every frame of a dismiss drag, and offset{}
+                        // re-placed this whole subtree — the player, its sleeve
+                        // and every clip in it — on each of those frames, while
+                        // a layer translation is read once, when drawn. Layer
+                        // transforms are part of the coordinates the dock
+                        // measures, so where the sleeve flies to is unchanged.
+                        .graphicsLayer {
+                            translationY = playerSheetMotion.contentOffsetPx().toFloat()
+                        }
                         // The dim behind the player, from the window's top to
                         // its bottom whatever the player's offset, and as deep
                         // as the player is open.
@@ -5122,9 +5125,12 @@ private fun BitChordApp(
                     Box(
                         when {
                             reduceDynamicBlur -> Modifier
-                            playerLiveCanvas -> Modifier
-                                .layerBackdrop(livePlayerBackdrop)
-                                .snapshotBackdropSource(playerBackdrop)
+                            // No layer of the player is recorded any more: the
+                            // glasswork it fed (`livePlayerBackdrop`) was never
+                            // sampled, while re-recording the whole player into
+                            // a graphics layer cost a second pass over it on
+                            // every frame a clip played. The snapshot source
+                            // below is the one the panels read.
                             else -> Modifier.snapshotBackdropSource(playerBackdrop)
                         }.then(
                             // Haze 1.3.1 records its whole source subtree into a

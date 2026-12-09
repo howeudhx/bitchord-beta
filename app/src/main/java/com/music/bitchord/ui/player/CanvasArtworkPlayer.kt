@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.SurfaceTexture
 import android.os.Build
@@ -260,7 +261,7 @@ internal fun AndroidCanvasArtworkPlayer(
     val teardown = remember { Teardown() }
     val gate = remember { ResumeGate() }
 
-    val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown) else null
+    val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown, url) else null
     val player = if (nowPlaying) owned?.player ?: return else remember { newCanvasDecoder(context) }
 
     fun confirmTextureFrame(surface: SurfaceTexture): Boolean {
@@ -402,8 +403,10 @@ internal fun AndroidCanvasArtworkPlayer(
         // same picture bought with a full-frame readback and a texture upload
         // in the middle of a drag.
         if (gate.holdingStill) return@LaunchedEffect
-        // The pause was asked for this frame. Let the decoder's last frame land.
-        withFrameMillis { }
+        // The pause was asked for this frame and the surface still holds the
+        // frame the decoder painted last, so one vsync is enough for it to be
+        // the frame copied; a second only kept the still out of the caller's
+        // hands for another frame of the drag.
         withFrameMillis { }
         // Nothing on screen to keep — a clip that has only just mounted, its
         // caller still holding the last still. Leave that one standing.
@@ -413,7 +416,7 @@ internal fun AndroidCanvasArtworkPlayer(
         val report = reportStill
         val position = player.currentPosition
         val capturedUrl = url
-        val still = view.copyStill(player.videoSize, clipAspect, contentMode, alignPortraitTop)
+        val still = view.copyStill(player.videoSize)
         // Do not assign a copy to a new rendition or a replacement surface.
         if (!isActive || !rendered || url != capturedUrl || view.surfaceTexture !== surface) {
             still?.recycle()
@@ -472,11 +475,27 @@ internal fun AndroidCanvasArtworkPlayer(
         val interval = refreshFrameEveryMs ?: return@LaunchedEffect
         if (frameCapturePx <= 0) return@LaunchedEffect
         if (!rendered || !isPlaying || pausedForTransition) return@LaunchedEffect
+        // A clip that has not changed colour has nothing to report. Sixteen
+        // pixels of each frame are compared with the last one handed on, and
+        // the readback backs off (to four times the interval) while they match,
+        // so a still stretch of a clip costs one GPU readback in twelve seconds
+        // instead of four. Straight back to the asked-for interval the moment
+        // the picture moves.
+        var wait = interval
+        var lastSignature = 0L
         while (isActive) {
-            delay(interval)
+            delay(wait)
             val view = textureView ?: continue
-            view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
-                ?.let { reportFrame(it.asImageBitmap()) }
+            val frame = view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
+                ?: continue
+            val signature = frame.colourSignature()
+            if (signature == lastSignature) {
+                wait = (wait * 2).coerceAtMost(interval * 4)
+                continue
+            }
+            lastSignature = signature
+            wait = interval
+            reportFrame(frame.asImageBitmap())
         }
     }
 
@@ -722,29 +741,21 @@ private fun TextureView.captureAt(
  *
  * Copied asynchronously off the decoder's last buffer with [PixelCopy]. It comes back
  * as the picture itself: no view transform, no transparent margins, the
- * clip's own shape, for the caller to crop exactly as the view does. Where
- * that copy fails, read back off the view instead, as [captureAt] does.
+ * clip's own shape, for the caller to crop exactly as the view does.
  */
-private suspend fun TextureView.copyStill(
-    video: VideoSize,
-    clipAspect: Float,
-    contentMode: CanvasContentMode,
-    alignPortraitTop: Boolean,
-): Bitmap? {
+private suspend fun TextureView.copyStill(video: VideoSize): Bitmap? {
     val texture = surfaceTexture ?: return null
     val videoWidth = (video.width * video.pixelWidthHeightRatio).roundToInt()
     val videoHeight = video.height
     if (videoWidth <= 0 || videoHeight <= 0 || width <= 0 || height <= 0) return null
-    // No bigger than the view shows it: across its width when contained, and
-    // covering it when cropped.
-    val contained = contentMode == CanvasContentMode.FIT_PORTRAIT && clipAspect > 0f && clipAspect < 1f
+    // No bigger than the screen shows it. The still stands in for the sleeve,
+    // which draws the whole picture inside the view's own bounds, so fitting
+    // both axes is the size actually asked for; covering the view instead kept
+    // a fifth more pixels on a 1440p clip than any of them ever fill.
     val scale = minOf(
         1f,
-        if (contained) {
-            width.toFloat() / videoWidth
-        } else {
-            maxOf(width.toFloat() / videoWidth, height.toFloat() / videoHeight)
-        },
+        width.toFloat() / videoWidth,
+        height.toFloat() / videoHeight,
     )
     val bitmap = Bitmap.createBitmap(
         (videoWidth * scale).roundToInt().coerceAtLeast(1),
@@ -770,15 +781,14 @@ private suspend fun TextureView.copyStill(
         }
     }
     if (result == PixelCopy.SUCCESS) return bitmap
-    Log.w(TAG, "still copy failed ($result), reading the view instead")
+    // Nothing to read back with. The paused clip's own last frame is still on
+    // screen underneath, so a failed copy costs the caller only the chance to
+    // stop drawing for the length of the move — never a reason to run a
+    // full-size GPU readback on the main thread at the exact moment a drag
+    // begins, which is what falling back to [captureAt] here did.
+    Log.w(TAG, "still copy failed ($result), keeping the paused frame")
     bitmap.recycle()
-    val fallback = captureAt(maxOf(width, height), clipAspect, contentMode, alignPortraitTop) ?: return null
-    // getBitmap can return an unchanged, transparent bitmap on copy failure.
-    if (fallback.getPixel(fallback.width / 2, fallback.height / 2) ushr 24 == 0) {
-        fallback.recycle()
-        return null
-    }
-    return fallback
+    return null
 }
 
 /**
@@ -786,6 +796,22 @@ private suspend fun TextureView.copyStill(
  * the GPU is not an event. Every consumer reduces this to a handful of colours.
  */
 private const val FRAME_CAPTURE_PX = 128
+
+/**
+ * What a captured frame looks like, cheaply: sixteen pixels on a grid, no
+ * allocation — enough to tell "the same picture" from "the clip moved" without
+ * hashing the whole bitmap.
+ */
+private fun Bitmap.colourSignature(): Long {
+    if (width <= 0 || height <= 0) return 0L
+    var hash = 17L
+    for (row in 0 until 4) {
+        for (column in 0 until 4) {
+            hash = hash * 31 + getPixel(width * (2 * column + 1) / 8, height * (2 * row + 1) / 8)
+        }
+    }
+    return hash
+}
 
 /**
  * A TextureView stretches its content to its own bounds. Compensate with a
@@ -853,6 +879,41 @@ private fun createBottomFade(fraction: Float, bounds: IntSize, endPx: Float?): L
         Shader.TileMode.CLAMP,
     )
 }
+
+/**
+ * The same dissolve [createBottomFade] gets from a gradient, in one render pass.
+ *
+ * The gradient path composites a clip through three effects — an offset of its
+ * own content, the shader, then a DST_IN blend — so every frame of a clip with
+ * a fade over it paid three full-size passes on the GPU. A runtime shader
+ * multiplies the frame by the same alpha ramp inside one. Null when the device
+ * cannot run it (runtime shaders are API 33+) or the shader does not compile,
+ * and the caller keeps the three-effect chain.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun mergedFadeEffect(fraction: Float, bounds: IntSize, endPx: Float?): RenderEffect? = runCatching {
+    val endY = endPx?.coerceIn(0f, bounds.height.toFloat()) ?: bounds.height.toFloat()
+    if (fraction <= 0.001f || endY <= 0f) return null
+    val startY = endY * (1f - fraction.coerceAtMost(1f))
+    val shader = RuntimeShader(BOTTOM_FADE_AGSL).apply {
+        setFloatUniform("fadeStart", startY)
+        setFloatUniform("fadeEnd", maxOf(endY, startY + 1f))
+    }
+    RenderEffect.createRuntimeShaderEffect(shader, "content")
+}.getOrNull()
+
+/** Smootherstep on alpha, premultiplied — the ramp [createBottomFade] builds stop by stop. */
+private const val BOTTOM_FADE_AGSL = """
+    uniform shader content;
+    uniform float fadeStart;
+    uniform float fadeEnd;
+    half4 main(float2 p) {
+        half4 frame = content.eval(p);
+        float t = clamp((p.y - fadeStart) / (fadeEnd - fadeStart), 0.0, 1.0);
+        float smooth = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        return frame * (1.0 - smooth);
+    }
+"""
 
 /**
  * The pre-[Build.VERSION_CODES.S] bottom fade: the same dissolve
@@ -989,10 +1050,13 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     @RequiresApi(Build.VERSION_CODES.S)
     fun updateBottomFade(fraction: Float, bounds: IntSize, endPx: Float?) {
         bottomShader = createBottomFade(fraction, bounds, endPx)
-        bottomEffect = bottomShader?.let {
+        bottomEffect = bottomShader?.let { shader ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                mergedFadeEffect(fraction, bounds, endPx)?.let { return@let it }
+            }
             RenderEffect.createBlendModeEffect(
                 RenderEffect.createOffsetEffect(0f, 0f), // This node's own content.
-                RenderEffect.createShaderEffect(it),
+                RenderEffect.createShaderEffect(shader),
                 BlendMode.DST_IN,
             )
         }
@@ -1218,12 +1282,18 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
 }
 
 @Composable
-private fun rememberNowPlayingDecoder(context: Context, teardown: Teardown): NowPlayingCanvasDecoders.Lease? {
+private fun rememberNowPlayingDecoder(
+    context: Context,
+    teardown: Teardown,
+    url: String?,
+): NowPlayingCanvasDecoders.Lease? {
     var lease by remember(context) { mutableStateOf<NowPlayingCanvasDecoders.Lease?>(null) }
+    // Read, not keyed on: the clip can change without the decoder being rebuilt.
+    val currentUrl by rememberUpdatedState(url)
     LaunchedEffect(context) {
         // Do not allocate a third player during the apply pass of a layout switch.
         NowPlayingCanvasDecoders.awaitCapacity()
-        val opened = NowPlayingCanvasDecoders.open(context) ?: return@LaunchedEffect
+        val opened = NowPlayingCanvasDecoders.open(context, currentUrl) ?: return@LaunchedEffect
         try {
             lease = opened
             awaitCancellation()
