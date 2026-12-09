@@ -467,6 +467,11 @@
     <string name="high_performance_mode">High performance mode</string>
     <string name="high_performance_subtitle">Uses full animations and blur, and requests a higher display refresh rate</string>
     <string name="high_performance_active">%1$d Hz requested. Android may lower it when needed.</string>
+    <string name="low_performance_mode">Low Performance</string>
+    <string name="low_performance_subtitle">Turns off animated covers, backdrop blur and artwork motion, and keeps background playback light — for a low battery</string>
+    <string name="low_performance_active">On: covers still, blur off, motion off, light background playback</string>
+    <string name="low_performance_applying">Preparing… turning off what costs battery</string>
+    <string name="low_performance_restoring">Preparing… turning everything back on</string>
     <string name="beta">Beta</string>
     <string name="refresh_rate">Refresh rate</string>
     <string name="high_performance_before_enabling">Before enabling</string>

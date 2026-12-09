@@ -280,13 +280,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         if (index == 1 && onMoodClick != null) {
             item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
-        item(key = shelf.title + index) {
+        // Listen again and Quick picks are lists on the web player, as
+        // Recents is here: one pager for all three. The reuse group follows the
+        // shape as well as the title, so a pager is never rebuilt as a row.
+        val asPager = shelf.layout == ShelfLayout.LIST ||
+            (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
+        item(key = shelf.title + index, contentType = if (asPager) "recents" else "shelf") {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
-            // Listen again and Quick picks are lists on the web player, as
-            // Recents is here: one pager for all three.
-            if (shelf.layout == ShelfLayout.LIST ||
-                (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
-            ) {
+            if (asPager) {
                 RecentShelf(
                     shelf = shelf,
                     onItemClick = openItem,

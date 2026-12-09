@@ -532,6 +532,14 @@ object AppSettings {
     /** Preferred UI refresh rate while [highPerformanceMode] is enabled. */
     val performanceRefreshRate = MutableStateFlow(DEFAULT_PERFORMANCE_REFRESH_RATE)
 
+    /**
+     * Low Performance: the app gives up what costs battery rather than what costs
+     * frames. Read at the root as [com.music.bitchord.ui.perf.DetailLevel.Minimal],
+     * which turns clips, backdrop blur and artwork motion off everywhere at once,
+     * and applied live — nothing here needs a restart.
+     */
+    val lowPerformance = MutableStateFlow(false)
+
     /** Stop playback when the app is swiped away from the recent apps screen. */
     val stopOnTaskRemoved = MutableStateFlow(true)
 
@@ -1204,6 +1212,7 @@ object AppSettings {
         acceptedServiceTermsVersion.value = prefs.getInt(KEY_SERVICE_TERMS_VERSION, 0)
         acceptedServiceTermsBuild.value = prefs.getInt(KEY_SERVICE_TERMS_BUILD, 0)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
+        lowPerformance.value = prefs.getBoolean(KEY_LOW_PERFORMANCE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
@@ -1881,12 +1890,44 @@ object AppSettings {
         val editor = prefs.edit().putBoolean(KEY_HIGH_PERFORMANCE_MODE, value)
         if (value) {
             editor.putBoolean(KEY_REDUCE_BLUR, false)
+            // The two modes answer the same question in opposite directions.
+            lowPerformance.value = false
+            editor.putBoolean(KEY_LOW_PERFORMANCE, false)
         }
         editor.apply()
     }
 
-    fun setPerformanceRefreshRate(value: Int) {
-        val normalized = normalizePerformanceRefreshRate(value)
+    /**
+     * Turns Low Performance on or off and applies everything it stands for now,
+     * on this frame — no restart, no screen to reopen.
+     *
+     * On: animated covers stop being fetched and decoded, and dynamic blur (the
+     * whole-page recording behind the glass) stops being taken. The listener's
+     * own reduce-motion choice is deliberately left alone, as with the high
+     * performance switch.
+     */
+    fun setLowPerformance(value: Boolean) {
+        if (expiredBlocks(value)) return
+        lowPerformance.value = value
+        val editor = prefs.edit().putBoolean(KEY_LOW_PERFORMANCE, value)
+        if (value) {
+            if (highPerformanceMode.value) {
+                highPerformanceMode.value = false
+                editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
+            }
+            animatedCanvas.value = false
+            canvasOverCellular.value = false
+            editor.putBoolean(KEY_ANIMATED_CANVAS, false)
+            editor.putBoolean(KEY_CANVAS_OVER_CELLULAR, false)
+            if (!reduceDynamicBlur.value) {
+                reduceDynamicBlur.value = true
+                editor.putBoolean(KEY_REDUCE_BLUR, true)
+            }
+        }
+        editor.apply()
+    }
+
+    fun setPerformanceRefreshRate(value: Int) {        val normalized = normalizePerformanceRefreshRate(value)
         performanceRefreshRate.value = normalized
         prefs.edit().putInt(KEY_PERFORMANCE_REFRESH_RATE, normalized).apply()
     }
@@ -2726,6 +2767,7 @@ object AppSettings {
     private const val KEY_SERVICE_TERMS_VERSION = "service_terms_version"
     private const val KEY_SERVICE_TERMS_BUILD = "service_terms_build"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
+    private const val KEY_LOW_PERFORMANCE = "low_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"

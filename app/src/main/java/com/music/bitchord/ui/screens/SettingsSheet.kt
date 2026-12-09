@@ -179,6 +179,7 @@ import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.PlayerFontId
 import com.music.bitchord.ui.player.UploadedFont
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -320,6 +321,8 @@ fun SettingsScreen(
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val highPerformanceMode by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
+    val lowPerformance by AppSettings.lowPerformance.collectAsStateWithLifecycle()
+    val lowPerformanceScope = rememberCoroutineScope()
     val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
     val currentDisplay = LocalView.current.display
     val supportedRefreshRates = remember(currentDisplay) {
@@ -1576,6 +1579,48 @@ fun SettingsScreen(
                         ),
                     )
                 }
+            }
+            val lowPerformanceTitle = stringResource(R.string.low_performance_mode)
+            val applyingText = stringResource(R.string.low_performance_applying)
+            val restoringText = stringResource(R.string.low_performance_restoring)
+            fun applyLowPerformance(enabled: Boolean) {
+                // The switch moves once everything under it already has: a card
+                // that says it is preparing while the app still draws clips
+                // would be lying, so the alert holds until the level has landed.
+                GlassAlerts.show(
+                    GlassAlert(
+                        title = null,
+                        message = if (enabled) applyingText else restoringText,
+                        confirmLabel = "",
+                        dismissLabel = null,
+                        onConfirm = {},
+                        busy = true,
+                    ),
+                )
+                lowPerformanceScope.launch {
+                    delay(650)
+                    AppSettings.setLowPerformance(enabled)
+                    delay(450)
+                    GlassAlerts.dismiss()
+                }
+            }
+            row(lowPerformanceTitle, "battery", "low", "performance", "save", "power") {
+                SettingsRow(
+                    icon = SfIcons.FrameRate,
+                    title = lowPerformanceTitle,
+                    subtitle = if (lowPerformance) {
+                        stringResource(R.string.low_performance_active)
+                    } else {
+                        stringResource(R.string.low_performance_subtitle)
+                    },
+                    trailing = {
+                        IosSwitch(
+                            checked = lowPerformance,
+                            onCheckedChange = { enabled -> applyLowPerformance(enabled) },
+                        )
+                    },
+                    onClick = { applyLowPerformance(!lowPerformance) },
+                )
             }
         }
 

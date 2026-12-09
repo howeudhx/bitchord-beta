@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import com.music.bitchord.ui.perf.LocalFeedMoving
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -628,7 +630,16 @@ val LocalArtworkScrolling = staticCompositionLocalOf<() -> Boolean> { { false } 
 fun PausedWhileScrolling(state: ScrollableState, content: @Composable () -> Unit) {
     val outer = LocalArtworkScrolling.current
     val scrolling = remember(outer, state) { { outer() || state.isScrollInProgress } }
-    CompositionLocalProvider(LocalArtworkScrolling provides scrolling, content = content)
+    // The same fact, as a value a card can read in composition: true for the
+    // gesture, then false. Cards draw at reduced detail on those frames.
+    val moving = remember(outer, state) {
+        derivedStateOf { outer() || state.isScrollInProgress }
+    }
+    CompositionLocalProvider(
+        LocalArtworkScrolling provides scrolling,
+        LocalFeedMoving provides moving,
+        content = content,
+    )
 }
 
 /**

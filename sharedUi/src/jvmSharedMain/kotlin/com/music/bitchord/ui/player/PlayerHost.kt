@@ -2,6 +2,8 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
 import com.music.bitchord.ui.screens.LocalArtworkScrolling
+import com.music.bitchord.ui.perf.DetailLevel
+import com.music.bitchord.ui.perf.LocalDetailLevel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
@@ -512,6 +514,9 @@ fun CanvasArtworkPlayer(
     organicReveal: CanvasOrganicReveal? = null,
 ) {
     val scrolling = LocalArtworkScrolling.current
+    // Low Performance, or frames that have gone over: no clip decodes at all, in a
+    // list or in the player. The still stands in for it, so nothing blinks.
+    val lowDetail = LocalDetailLevel.current == DetailLevel.Minimal
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(
             canvas = canvas,
@@ -533,7 +538,7 @@ fun CanvasArtworkPlayer(
             // every scroll frame, and a decoder feeding it is what turns a
             // scroll into dropped frames. Callers that already pause on their
             // own add to this; it never resumes one they stopped.
-            pausedForTransition = pausedForTransition || scrolling(),
+            pausedForTransition = pausedForTransition || scrolling() || lowDetail,
             resumeDelayMs = resumeDelayMs,
             startPositionMs = startPositionMs,
             revealInstantly = revealInstantly,

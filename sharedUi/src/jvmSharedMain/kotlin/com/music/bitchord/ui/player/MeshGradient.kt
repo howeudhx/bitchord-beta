@@ -15,6 +15,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import com.music.bitchord.ui.perf.DetailLevel
+import com.music.bitchord.ui.perf.LocalDetailLevel
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -374,7 +376,11 @@ fun cyclingMeshPalette(
     stepMillis: Int = MESH_CYCLE_MILLIS,
     running: Boolean = true,
 ): MeshPalette {
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceAnimationSetting by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Low Performance freezes the palette cycle too: it is the one thing in the
+    // player that keeps redrawing while a track plays, background or not.
+    val reduceAnimation = reduceAnimationSetting ||
+        LocalDetailLevel.current == DetailLevel.Minimal
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(reduceAnimation, stepMillis, running) {
         if (reduceAnimation || !running) return@LaunchedEffect

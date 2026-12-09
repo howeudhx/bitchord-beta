@@ -280,6 +280,11 @@
     <string name="high_performance_mode">โหมดประสิทธิภาพสูง</string>
     <string name="high_performance_subtitle">ใช้แอนิเมชันและเบลอเต็มรูปแบบ และขออัตรารีเฟรชหน้าจอที่สูงขึ้น</string>
     <string name="high_performance_active">ขออัตรารีเฟรช %1$d Hz ระบบ Android อาจลดลงเมื่อจำเป็น</string>
+    <string name="low_performance_mode">โหมดประหยัดประสิทธิภาพ</string>
+    <string name="low_performance_subtitle">ปิดปกเคลื่อนไหว เบลอฉากหลัง และแอนิเมชันภาพปก และเล่นเพลงพื้นหลังแบบเบา เหมาะกับตอนแบตน้อย</string>
+    <string name="low_performance_active">เปิดอยู่: ปกนิ่ง ปิดเบลอ ปิดแอนิเมชัน เล่นพื้นหลังแบบเบา</string>
+    <string name="low_performance_applying">กำลังปรับปรุง… กำลังปิดสิ่งที่ไม่จำเป็น</string>
+    <string name="low_performance_restoring">กำลังปรับปรุง… กำลังเปิดทุกอย่างกลับคืน</string>
     <string name="beta">เบต้า</string>
     <string name="refresh_rate">อัตรารีเฟรช</string>
     <string name="high_performance_before_enabling">ก่อนเปิดใช้งาน</string>
