@@ -8,7 +8,8 @@ in `ui/screens/ServiceTerms.kt`), so it sits above onboarding, the certificate
 notice and the player: no back press, no outside tap.
 
 - Document: `app/src/main/assets/legal/service_terms.md`, parsed by the shared
-  `parseTermsDocument` (`#` title, `##` section, `###` clause, `**bold**`).
+  `parseTermsDocument` (`#` title, `##` section, `###` clause, `**bold**`,
+  `> ` status facts, `! ` closing line).
 - Consent is stored as a pair, never a boolean:
   `AppSettings.acceptedServiceTermsVersion` (pref `service_terms_version`) and
   `AppSettings.acceptedServiceTermsBuild` (pref `service_terms_build`, the
@@ -27,38 +28,63 @@ To change the document: edit the asset, keep the test counts in step, and raise
 `ServiceTerms.VERSION` so every install is asked again. A new build asks
 automatically.
 
-## What an expired certificate costs, and where it is spent (2026-12)
+## An expired certificate closes the app (2026-12)
 
-An expired certificate slows the app for `MAX_PENALTY` (5) steps, reached
-automatically: 3 on the day it lapses, 4 the next day, 5 from the second day,
-then listening stops at `LISTENING_LOCK_DAYS`. The numbers live in
-`data/CertificateStore.kt`; the work lives in `CertificateFrameTax`
-(`ui/screens/CertificateNotice.kt`), mounted above the app root in
-`MainActivity` so every screen pays it.
+Access is what a lapsed certificate costs, not speed. `CertificateStore`
+`.accessLocked` is true from the day the certificate is expired, and also when
+the saved ID is one the API no longer knows — a user with no usable
+certificate has no usable app.
 
-- Per step: 7 ms (`FRAME_TAX_PER_STEP_NANOS`) of real arithmetic before every
-  frame is drawn, and a 45 ms stall (`HITCH_PER_STEP_NANOS`) every
-  `220 - level * 38` frames (`HITCH_MIN_FRAMES` = 18 floor). Steady work alone
-  reads as a slow app; the stall is what reads as jank.
-- Both are paid from a `Choreographer.FrameCallback`, not a coroutine on
-  `withFrameNanos`. A frame callback runs before the frame is laid out and
-  drawn, so the stall lands on the frame and delays the touches posted for it.
-  Compose's frame clock cannot promise that order — moving this into a
-  coroutine makes it much weaker while looking identical in the code.
-- No held start and no "preparing" spinner: an expiry that has already passed
-  opens at the calendar's ceiling step on the first frame, and a certificate
-  that lapses while the app is open climbs one step every
-  `AUTO_STEP_MS` (60 s), the first step landing `FIRST_STEP_MS` (20 s) in.
-- Battery: `CertificateTax.CoreDrain` works one thread of its own in slices
-  (`CORE_DRAIN_PER_STEP_NANOS` busy, `DRAIN_REST_MS` rest) only between
-  `ON_START` and `ON_STOP`. Its own thread, so it never delays the certificate
-  timers that slow the app on their own. Each start owns a fresh flag, so a
-  quick stop/start cannot leave two threads burning.
-- Nothing is stored: redeeming a valid ID drops the level to zero and both
-  effects are disposed. The certificate page has to stay reachable at level 5 —
-  it is the only way out.
-- Never put this on the drawing path of the liquid-glass components: their
-  appearance is a fixed requirement, and the tax is applied globally instead.
+- `CertificateAccessGate` (`ui/screens/CertificateNotice.kt`) is mounted above
+  the app root in `MainActivity`: a full-screen `Dialog` with no back press and
+  no outside tap, one action — enter a certificate. Nothing under it is
+  reachable.
+- `PlaybackService` refuses `play()` on the same flag, so a notification
+  button, a headset key or a car remote is not a way round it, and it pauses a
+  running track the moment the flag flips.
+- Nothing new is stored. `redeem()` writes the certificate, applies it, and
+  `clearLapse` drops the flag, so a valid ID reopens the app on the spot. The
+  test ID installs an expired certificate on purpose, which is how the lock is
+  exercised on a device.
+- The expiry notice ("confirm and continue") no longer appears while locked:
+  continuing is not possible, so offering it would be a lie. The five-day
+  ladder (`lockReached`, `LISTENING_LOCK_DAYS`) stays as the second gate and as
+  the lapse tests pin it, but it no longer decides anything.
+
+## What the frame tax is, now that the app is gated (2026-12)
+
+`CertificateFrameTax` and the ladder behind it are unchanged: 7 ms
+(`FRAME_TAX_PER_STEP_NANOS`) of real arithmetic before every frame, a 45 ms
+stall (`HITCH_PER_STEP_NANOS`) every `220 - level * 38` frames, paid from a
+`Choreographer.FrameCallback` so it lands before layout and delays touches,
+plus `CertificateTax.CoreDrain` on its own thread between `ON_START` and
+`ON_STOP`.
+
+- It is skipped while `accessLocked`: the certificate page is the only way out
+  of the app and is not made to stutter as well.
+- The liquid-glass components' appearance is a fixed requirement, so the tax
+  never goes on their drawing path; it is applied globally instead.
+
+## The sleeve's clip holds still whenever the sleeve moves (2026-12)
+
+A video cover decodes straight through the player's movements unless it is
+held, and that cost lands on exactly the frames the eye is on. One list decides
+it — `sleeveMoving()` in `ui/player/NowPlayingScreen.kt` — for the still that
+stands in and for `pausedForTransition` at every clip call site.
+
+- The sheet's own travel counts, not `docking()` alone: that one answers "not
+  moving" until the bar's cover has been measured, and always when the bar has
+  none, so a run's first open used to decode all the way through. `dockMoving`
+  is `docking()` or the sheet laid out and not fully open.
+- The queue's settle counts: released, `queueSlide` animates on after
+  `queueDragging` goes false, and the clip used to restart inside that settle.
+- Resuming waits `CANVAS_RESUME_SETTLE_MS` (120 ms) past the movement for every
+  provider, not just a full-screen Spotify Canvas, so the decoder's start-up
+  does not land on the last moving frames. The still stands in until the clip
+  paints, so nothing blinks.
+- The liquid-glass drawing path is not touched: the clip is paused and the
+  still is drawn in its place, as it already was for the collapse into the
+  lyrics or the queue.
 
 ## Device names come from the Bluetooth alias (2026-12)
 

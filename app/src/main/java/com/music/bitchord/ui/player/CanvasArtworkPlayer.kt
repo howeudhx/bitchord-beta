@@ -19,6 +19,7 @@ import android.util.Log
 import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
@@ -396,6 +397,11 @@ internal fun AndroidCanvasArtworkPlayer(
     val reportStill by rememberUpdatedState(onStillCaptured)
     LaunchedEffect(captureStill) {
         if (!captureStill) return@LaunchedEffect
+        // Already holding this frame: the move it was taken for is over or
+        // started again, and the clip is still paused, so a second copy is the
+        // same picture bought with a full-frame readback and a texture upload
+        // in the middle of a drag.
+        if (gate.holdingStill) return@LaunchedEffect
         // The pause was asked for this frame. Let the decoder's last frame land.
         withFrameMillis { }
         withFrameMillis { }
@@ -912,6 +918,9 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     var bottomEffect: RenderEffect? = null
         private set
     private var textureOpacity = 0
+    // One paint for every fade: a fresh one per moving frame is garbage on the
+    // exact frames the eye is on.
+    private val texturePaint = Paint()
     private var reveal: LiveAutoMixMask? = null
     private var revealFailed = false
     private var revealProgress = 0f
@@ -1077,7 +1086,16 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
         val alpha = (opacity.coerceIn(0f, 1f) * 255).roundToInt()
         if (alpha == textureOpacity) return
         textureOpacity = alpha
-        view.setLayerPaint(if (alpha == 255) null else Paint().apply { this.alpha = alpha })
+        // At zero there is nothing to see, and a clip still in the view's draw
+        // is still composited on every frame the sheet moves — the whole of a
+        // swipe-down, a dock trip, a close — for a picture nobody can look at.
+        // The sleeve draws the held frame in its place, so the clip stands down:
+        // INVISIBLE, not GONE, which keeps the SurfaceTexture attached and its
+        // last frame there for the moment it is asked to show again.
+        val want = if (alpha == 0) View.INVISIBLE else View.VISIBLE
+        if (view.visibility != want) view.visibility = want
+        texturePaint.alpha = alpha
+        view.setLayerPaint(if (alpha == 0 || alpha == 255) null else texturePaint)
     }
 
     /** Share of the height, from the bottom, over which the child dissolves. */
