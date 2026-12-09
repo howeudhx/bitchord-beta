@@ -187,9 +187,20 @@ private class IosOverscrollNode(
             (if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height).toFloat(),
         )
         return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                translationX = offsetX()
-                translationY = offsetY()
+            // A layer here holds the whole list's content in its own texture, which is
+            // re-recorded and composited on every frame the list scrolls — a second
+            // full-screen pass that a plain scroll never uses. Only a stretch needs one,
+            // and reading the pull in placement (not inside the layer block) drops the
+            // read as soon as the pull is back to zero.
+            val x = offsetX()
+            val y = offsetY()
+            if (x == 0f && y == 0f) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    translationX = x
+                    translationY = y
+                }
             }
         }
     }
