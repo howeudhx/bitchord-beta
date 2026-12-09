@@ -39,10 +39,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -320,6 +324,13 @@ class CrossfadeController(
     /** Which player this class's own listener is currently attached to. */
     private var listeningTo: ExoPlayer? = null
     private var tickerJob: Job? = null
+    private var settingsJob: Job? = null
+
+    /**
+     * Cuts the ticker's wait short — see [wake]. Conflated: several things
+     * happening between two ticks still need only the one tick.
+     */
+    private val tickerWakes = Channel<Unit>(Channel.CONFLATED)
 
     /** Length of the transition in flight, in ms. Fixed when it begins. */
     private var fadeMs = 0L
@@ -559,6 +570,47 @@ class CrossfadeController(
     /** Dedupes the per-tick plan log down to one line per distinct verdict. */
     private var lastPlanVerdict = ""
 
+    /**
+     * The last plan and the inputs it was planned from — see [planFor].
+     *
+     * The planner is a full pass over both tracks' structure, and while the
+     * playhead is still far from the pair's mix-out its answer cannot change:
+     * the same pair, the same analyses, the same settings give the same
+     * window. Re-planning that four times a second was arithmetic between two
+     * ticks that answered the same thing.
+     */
+    private var cachedPlan: TransitionPlan? = null
+    private var cachedPlanKey: PlanKey? = null
+
+    /** Everything [planTransition] is read from that a tick can change between plans. */
+    private class PlanKey(
+        val currentId: String,
+        val nextId: String,
+        val currentAnalysis: TrackAnalysis,
+        val nextAnalysis: TrackAnalysis,
+        val durationMs: Long,
+        val nextDurationMs: Long,
+        val fallbackSeconds: Double,
+        val advanced: Boolean,
+    ) {
+        // Analysed by identity: [analysisFor] hands back the same instance
+        // until the track is analysed again, and comparing whole analyses on
+        // every tick would cost what the cache is there to save.
+        fun matches(
+            currentId: String,
+            nextId: String,
+            currentAnalysis: TrackAnalysis,
+            nextAnalysis: TrackAnalysis,
+            durationMs: Long,
+            nextDurationMs: Long,
+            fallbackSeconds: Double,
+            advanced: Boolean,
+        ): Boolean = this.currentId == currentId && this.nextId == nextId &&
+            this.currentAnalysis === currentAnalysis && this.nextAnalysis === nextAnalysis &&
+            this.durationMs == durationMs && this.nextDurationMs == nextDurationMs &&
+            this.fallbackSeconds == fallbackSeconds && this.advanced == advanced
+    }
+
     // ---- Phase lock (Advanced Automix) --------------------------------------
 
     /** When the speed nudge in flight ends, from [SystemClock.elapsedRealtime]; 0 when none is. */
@@ -750,6 +802,9 @@ class CrossfadeController(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // A seek moves the playhead the marker and the plan are read
+            // against, so the tick behind it must not wait out its backoff.
+            wake()
             // The listener moving the playhead is something no half-finished
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
@@ -757,6 +812,8 @@ class CrossfadeController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // A new pair to plan for: the cached plan is for the old one.
+            wake()
             // Something replaced the queue out from under the fade — a new
             // album, a new search result — or the user seeked, so the tail
             // still playing is a leftover of a session that no longer exists.
@@ -784,6 +841,9 @@ class CrossfadeController(
         // either way the hold must not leave the listener paused at the end of
         // a song.
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Playing or paused decides the idle step, and a pause outside the
+            // end-of-track case is the user's own: see it at once.
+            wake()
             if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
             val held = heldAtEnd ?: return
             if (held !== listeningTo) return
@@ -850,18 +910,70 @@ class CrossfadeController(
         tickerJob = scope.launch {
             while (isActive) {
                 tick()
-                delay(
-                    when (phase) {
-                        Phase.IDLE -> IDLE_STEP_MS
-                        Phase.ARMING -> ARM_STEP_MS
-                        Phase.FADING -> FADE_STEP_MS
-                        Phase.SLEEP_FADE -> FADE_STEP_MS
-                        Phase.BAILING -> BAIL_STEP_MS
-                        Phase.LOOP_ARMING -> ARM_STEP_MS
-                        Phase.LOOP_RUNNING -> LOOP_STEP_MS
-                    },
-                )
+                // An idle tick far from a plan's start has nothing to see, and
+                // a paused track only changes when something is done to it:
+                // both wait longer, and [wake] cuts the wait short (see below).
+                val step = when (phase) {
+                    Phase.IDLE -> idleStepMs()
+                    Phase.ARMING -> ARM_STEP_MS
+                    Phase.FADING -> FADE_STEP_MS
+                    Phase.SLEEP_FADE -> FADE_STEP_MS
+                    Phase.BAILING -> BAIL_STEP_MS
+                    Phase.LOOP_ARMING -> ARM_STEP_MS
+                    Phase.LOOP_RUNNING -> LOOP_STEP_MS
+                }
+                withTimeoutOrNull(step) { tickerWakes.receive() }
             }
+        }
+        settingsJob?.cancel()
+        settingsJob = scope.launch {
+            // The plan and the marker are read from these, so a change to any
+            // of them has to be seen at once rather than after the backoff.
+            combine(
+                AppSettings.crossfadeSeconds,
+                AppSettings.smartFadeEnabled,
+                AppSettings.mixViewOpen,
+            ) { _, _, _ -> }
+                .drop(1)
+                .collect { wake() }
+        }
+    }
+
+    /**
+     * Runs a tick now rather than after the idle step.
+     *
+     * A seek, a new queue or a changed setting moves what the tick would show —
+     * the marker, the pair, or both — and the backoff exists because nothing
+     * was happening, which is no longer true. A no-op in every busy phase,
+     * where the steps are already short.
+     */
+    fun wake() {
+        tickerWakes.trySend(Unit)
+    }
+
+    /**
+     * How long the next idle tick waits.
+     *
+     * The full step only where a later tick could miss something: near the
+     * pair's own start, and while the mix popup is open and reading the plan
+     * live. Everywhere else it backs off — nothing between two idle ticks
+     * changes on its own far from the transition, and a paused track only
+     * changes when it is acted on.
+     */
+    private fun idleStepMs(): Long {
+        val player = active()
+        if (!player.isPlaying) {
+            return if (AppSettings.mixViewOpen.value) IDLE_STEP_MS else IDLE_PAUSED_STEP_MS
+        }
+        val startMs = when {
+            AppSettings.smartFadeEnabled.value && lastSmartPlanStartMs > 0L -> lastSmartPlanStartMs
+            // No plan yet, or a plain crossfade: the arm point is the track's end.
+            else -> player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: return IDLE_STEP_MS
+        }
+        return if (startMs - player.currentPosition > IDLE_FAR_FROM_ARM_MS) {
+            IDLE_FAR_STEP_MS
+        } else {
+            IDLE_STEP_MS
         }
     }
 
@@ -869,6 +981,8 @@ class CrossfadeController(
         clearAutoMixVisual()
         tickerJob?.cancel()
         tickerJob = null
+        settingsJob?.cancel()
+        settingsJob = null
         loopBuildJob?.cancel()
         loopAlignJob?.cancel()
         loopSession?.let {
@@ -1183,32 +1297,36 @@ class CrossfadeController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
-        val plan = planTransition(
-            analysis = currentAnalysis,
+        val plan = planFor(
+            player = player,
+            currentItem = currentItem,
+            nextItem = nextItem,
+            currentAnalysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
-            currentTrack = currentItem.toTransitionInfo(duration),
-            nextTrack = nextItem.toTransitionInfo(nextDuration),
-            currentTime = player.currentPosition / 1000.0,
-            duration = duration / 1000.0,
-            fadeSeconds = fallbackSeconds,
-            mode = CrossfadeMode.SMART,
+            duration = duration,
+            nextDuration = nextDuration,
+            fallbackSeconds = fallbackSeconds,
             advanced = advanced,
         )
-        // One line per distinct verdict rather than one per 250ms tick, so the
-        // log says what the planner decided for this pair without burying it.
-        val verdict = "${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
-            "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
-            "|vocalOverlap=${"%.2f".format(Locale.ROOT, plan.vocalOverlap)}" +
-            "|advanced=$advanced|lock=${plan.phaseLock}|variant=${plan.filterVariant}|echo=${plan.echoSeconds}" +
-            "|blocked=${plan.blocked}|policy=${plan.policyReasons.joinToString(",")}"
-        if (verdict != lastPlanVerdict) {
-            lastPlanVerdict = verdict
-            Log.d(
-                TAG,
-                "plan ${currentItem.mediaId}->${nextItem.mediaId}: $verdict " +
-                    "bpm=${currentAnalysis.bpm}/${nextAnalysis.bpm} " +
-                    "conf=${currentAnalysis.beatConfidence}/${nextAnalysis.beatConfidence}",
-            )
+        // One line per distinct verdict rather than one per tick, so the log
+        // says what the planner decided for this pair without burying it — and
+        // the line is only assembled when the log would take it. Building it
+        // every tick meant a format and a join per tick to then match the last.
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            val verdict = "${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
+                "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
+                "|vocalOverlap=${"%.2f".format(Locale.ROOT, plan.vocalOverlap)}" +
+                "|advanced=$advanced|lock=${plan.phaseLock}|variant=${plan.filterVariant}|echo=${plan.echoSeconds}" +
+                "|blocked=${plan.blocked}|policy=${plan.policyReasons.joinToString(",")}"
+            if (verdict != lastPlanVerdict) {
+                lastPlanVerdict = verdict
+                Log.d(
+                    TAG,
+                    "plan ${currentItem.mediaId}->${nextItem.mediaId}: $verdict " +
+                        "bpm=${currentAnalysis.bpm}/${nextAnalysis.bpm} " +
+                        "conf=${currentAnalysis.beatConfidence}/${nextAnalysis.beatConfidence}",
+                )
+            }
         }
 
         lastSmartPlan = plan
@@ -1340,6 +1458,57 @@ class CrossfadeController(
             renderStyle = renderFor(plan, advanced),
             plan = plan,
         )
+    }
+
+    /**
+     * [planTransition] for this pair, cached until one of its inputs changes or
+     * the playhead comes within [PLAN_CACHE_MARGIN_MS] of the plan's own start.
+     *
+     * The last stretch is the one place its answer depends on where in the track
+     * it is asked — the anchors it may fall back to, the exits it may choose —
+     * so from there every tick plans afresh. Before it, the plan is fixed for
+     * the pair and a tick only needs to know it, not work it out again.
+     */
+    private fun planFor(
+        player: ExoPlayer,
+        currentItem: MediaItem,
+        nextItem: MediaItem,
+        currentAnalysis: TrackAnalysis,
+        nextAnalysis: TrackAnalysis,
+        duration: Long,
+        nextDuration: Long,
+        fallbackSeconds: Double,
+        advanced: Boolean,
+    ): TransitionPlan {
+        val positionMs = player.currentPosition
+        val cached = cachedPlan
+        val key = cachedPlanKey
+        if (cached != null && key != null && !cached.blocked &&
+            key.matches(
+                currentItem.mediaId, nextItem.mediaId, currentAnalysis, nextAnalysis,
+                duration, nextDuration, fallbackSeconds, advanced,
+            ) &&
+            (cached.transitionStart * 1000).roundToLong() - positionMs > PLAN_CACHE_MARGIN_MS
+        ) {
+            return cached
+        }
+        return planTransition(
+            analysis = currentAnalysis,
+            nextAnalysis = nextAnalysis,
+            currentTrack = currentItem.toTransitionInfo(duration),
+            nextTrack = nextItem.toTransitionInfo(nextDuration),
+            currentTime = positionMs / 1000.0,
+            duration = duration / 1000.0,
+            fadeSeconds = fallbackSeconds,
+            mode = CrossfadeMode.SMART,
+            advanced = advanced,
+        ).also {
+            cachedPlan = it
+            cachedPlanKey = PlanKey(
+                currentItem.mediaId, nextItem.mediaId, currentAnalysis, nextAnalysis,
+                duration, nextDuration, fallbackSeconds, advanced,
+            )
+        }
     }
 
     private fun renderFor(plan: TransitionPlan, advanced: Boolean) = Render(
@@ -4408,6 +4577,23 @@ class CrossfadeController(
         const val TEMPO_TOLERANCE = 0.005f
 
         const val IDLE_STEP_MS = 250L
+
+        /**
+         * Idle backs off where nothing can change on its own: this far from the
+         * pair's arm point (well past [ARM_LEAD_MS] and any fade), a tick has
+         * nothing new to see, and a paused track changes only when it is acted
+         * on — a seek, a new queue, a setting — which [wake] answers at once.
+         */
+        const val IDLE_FAR_FROM_ARM_MS = 15_000L
+        const val IDLE_FAR_STEP_MS = 1_500L
+        const val IDLE_PAUSED_STEP_MS = 2_000L
+
+        /**
+         * How close to a plan's start the ticker stops reusing the cached plan:
+         * from here the planner's answer depends on where in the track it is
+         * asked, so it is planned afresh every tick.
+         */
+        const val PLAN_CACHE_MARGIN_MS = 15_000L
 
         /**
          * Arming only waits on a buffer now — nothing is being converged — so

@@ -170,7 +170,7 @@ internal fun CertificateGroup() {
                 installed -> stringResource(R.string.certificate_replace_body)
                 cert != null && hasOwnId -> null
                 // Without an ID of the user's own the app runs on the free
-                // list's first entry, and the row says so rather than
+                // entry of the issuer's list, and the row says so rather than
                 // pretending the user chose it.
                 cert != null -> stringResource(R.string.certificate_free_id, cert.id)
                 // An ID is saved but the last read has not confirmed it: name it
@@ -462,8 +462,9 @@ private fun CertificateHeader(
                 }
             }
         }
-        // Without an ID of the user's own the app runs on the free list's first
-        // entry, and the block says so rather than pretending they chose it.
+        // Without an ID of the user's own the app runs on the free entry of the
+        // issuer's list, and the block says so rather than pretending they
+        // chose it.
         if (certificate != null && !hasOwnId) {
             Text(
                 text = stringResource(R.string.certificate_free_id, certificate.id),

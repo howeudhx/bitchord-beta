@@ -36,10 +36,13 @@ import java.time.ZoneId
  *         "ExpireDate": null }, ... ]
  *
  * A list has no "the" certificate in it, so the app keeps the ID the user
- * entered and resolves that one entry on every read. Issuing a certificate is
- * therefore an explicit act — there is no silent fallback to whichever entry
- * came first — and an install with no ID saved is reported as having no
- * certificate, which is what the notice says.
+ * entered and resolves that one entry on every read. An install with nothing
+ * entered runs on the list's free entry ([FREE_ID_PREFIX]): the ID itself is
+ * never written into the app, only the shape of it, so renewing or replacing
+ * the free certificate is a change to the document alone. The ADMIN and VVIP
+ * entries are never a default — the person holding one enters it on the
+ * certificate page — and an install with no entry it can resolve is reported
+ * as having no certificate, which is what the notice says.
  *
  * [Certificate.expired] is this app's ruling, not just the `Exp` flag: `Exp`
  * true, or an `ExpireDate` that has passed, both end the certificate.
@@ -123,6 +126,17 @@ object CertificateStore {
      * special: it resolves like any other entry, and any valid ID replaces it.
      */
     const val TEST_EXPIRED_ID = "KAWNEW:EXP"
+
+    /**
+     * How the free entry is recognised in the issuer's list. The ID itself is
+     * not in the app: a free install runs on the `KAWNEWFREE:` entry of the
+     * document read from [URL], so the issuer renews or replaces the free
+     * certificate by editing that file alone. The list also carries ADMIN and
+     * VVIP entries; those are never a default — the person holding one enters
+     * it on the certificate page, and from then on it is that install's own
+     * saved ID.
+     */
+    const val FREE_ID_PREFIX = "KAWNEWFREE:"
 
     /** Re-read once the answer is this old; a manual refresh ignores it. */
     const val STALE_AFTER_MS = 10 * 60 * 1000L
@@ -292,9 +306,9 @@ object CertificateStore {
         _penaltyLevel.value = prefs.getInt(KEY_PENALTY, 0).coerceIn(0, MAX_PENALTY)
         val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() }
         if (id == null) {
-            // No ID of the user's own: the free service vouches with the first
-            // entry of the list, and that entry is only known after the read.
-            // Nothing is suspended on entry — the API's answer decides.
+            // No ID of the user's own: the free entry of the list vouches, and
+            // that entry is only known after the read. Nothing is suspended on
+            // entry — the API's answer decides.
             return
         }
         _hasCertificateId.value = true
@@ -593,12 +607,16 @@ object CertificateStore {
 
     /**
      * Which entry this app runs under. With no ID of the user's own it is the
-     * first entry of the list — the free service's default, the same letter on
-     * every device — and with one it is that entry or nothing at all, so a
-     * mistyped ID is never quietly replaced by a free one.
+     * free entry of the list the API just returned, so the same document
+     * decides it on every device; with one it is that entry or nothing at all,
+     * so a mistyped ID is never quietly replaced by a free one.
      */
     internal fun resolve(entries: List<Entry>, savedId: String?): Entry? = when {
-        savedId == null -> entries.firstOrNull()
+        // The free entry, not the first entry: the list leads with ADMIN, and
+        // an install that entered nothing must never be handed someone else's
+        // certificate. No free entry in the list means no certificate at all.
+        savedId == null ->
+            entries.firstOrNull { it.id.startsWith(FREE_ID_PREFIX, ignoreCase = true) }
         // The test ID is expired by definition, whether or not the list knows
         // it: a read must not talk the app back out of the state it is in.
         savedId.equals(TEST_EXPIRED_ID, ignoreCase = true) -> Entry(TEST_EXPIRED_ID, expired = true)

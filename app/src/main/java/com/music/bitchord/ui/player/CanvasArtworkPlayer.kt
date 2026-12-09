@@ -922,14 +922,19 @@ private fun createBottomFade(fraction: Float, bounds: IntSize, endPx: Float?): L
  * and the caller keeps the three-effect chain.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun mergedFadeEffect(fraction: Float, bounds: IntSize, endPx: Float?): RenderEffect? = runCatching {
+private fun mergedFadeEffect(
+    shader: RuntimeShader,
+    fraction: Float,
+    bounds: IntSize,
+    endPx: Float?,
+    alpha: Float,
+): RenderEffect? = runCatching {
     val endY = endPx?.coerceIn(0f, bounds.height.toFloat()) ?: bounds.height.toFloat()
     if (fraction <= 0.001f || endY <= 0f) return null
     val startY = endY * (1f - fraction.coerceAtMost(1f))
-    val shader = RuntimeShader(BOTTOM_FADE_AGSL).apply {
-        setFloatUniform("fadeStart", startY)
-        setFloatUniform("fadeEnd", maxOf(endY, startY + 1f))
-    }
+    shader.setFloatUniform("fadeStart", startY)
+    shader.setFloatUniform("fadeEnd", maxOf(endY, startY + 1f))
+    shader.setFloatUniform("contentAlpha", alpha.coerceIn(0f, 1f))
     RenderEffect.createRuntimeShaderEffect(shader, "content")
 }.getOrNull()
 
@@ -938,11 +943,12 @@ private const val BOTTOM_FADE_AGSL = """
     uniform shader content;
     uniform float fadeStart;
     uniform float fadeEnd;
+    uniform float contentAlpha;
     half4 main(float2 p) {
         half4 frame = content.eval(p);
         float t = clamp((p.y - fadeStart) / (fadeEnd - fadeStart), 0.0, 1.0);
         float smooth = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        return frame * (1.0 - smooth);
+        return frame * (1.0 - smooth) * contentAlpha;
     }
 """
 
@@ -1009,6 +1015,15 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     private var bottomShader: LinearGradient? = null
     var bottomEffect: RenderEffect? = null
         private set
+    /**
+     * The one-pass shader the fade and the clip's own alpha are drawn with
+     * (API 33+), kept for the life of this frame: its first draw is where Skia
+     * compiles it, and a fresh one per fade update meant compiling it again in
+     * the middle of the move that asked for it.
+     */
+    private var fadeShader: RuntimeShader? = null
+    /** The alpha last folded into [fadeShader], as 0..255. */
+    private var fadeShaderAlpha = -1
     private var textureOpacity = 0
     // One paint for every fade: a fresh one per moving frame is garbage on the
     // exact frames the eye is on.
@@ -1081,10 +1096,20 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     @RequiresApi(Build.VERSION_CODES.S)
     fun updateBottomFade(fraction: Float, bounds: IntSize, endPx: Float?) {
         bottomShader = createBottomFade(fraction, bounds, endPx)
-        bottomEffect = bottomShader?.let { shader ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mergedFadeEffect(fraction, bounds, endPx)?.let { return@let it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val shader = fadeShader ?: runCatching { RuntimeShader(BOTTOM_FADE_AGSL) }.getOrNull()
+            if (shader != null) {
+                fadeShader = shader
+                val merged = mergedFadeEffect(shader, fraction, bounds, endPx, textureOpacity / 255f)
+                if (merged != null) {
+                    bottomEffect = merged
+                    fadeShaderAlpha = textureOpacity
+                    return
+                }
             }
+        }
+        fadeShader = null
+        bottomEffect = bottomShader?.let { shader ->
             RenderEffect.createBlendModeEffect(
                 RenderEffect.createOffsetEffect(0f, 0f), // This node's own content.
                 RenderEffect.createShaderEffect(shader),
@@ -1189,8 +1214,36 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
         // last frame there for the moment it is asked to show again.
         val want = if (alpha == 0) View.INVISIBLE else View.VISIBLE
         if (view.visibility != want) view.visibility = want
+        // Where this frame already draws its fade with its own shader, the
+        // alpha rides in that same pass. A layer paint would put the whole
+        // full-size texture through an offscreen layer on every frame of the
+        // move, on top of an effect chain that is already one draw.
+        val shader = fadeShader
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null &&
+            revealProgress == 0f && view.isHardwareAccelerated && foldAlphaIntoFade(view, shader, alpha)
+        ) {
+            view.setLayerPaint(null)
+            return
+        }
         texturePaint.alpha = alpha
         view.setLayerPaint(if (alpha == 0 || alpha == 255) null else texturePaint)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun foldAlphaIntoFade(view: TextureView, shader: RuntimeShader, alpha: Int): Boolean {
+        if (fadeShaderAlpha != alpha) {
+            fadeShaderAlpha = alpha
+            shader.setFloatUniform("contentAlpha", alpha / 255f)
+            // A new effect rather than the same object, so the node draws again
+            // with the uniform it now carries instead of the one it was built
+            // with.
+            bottomEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        }
+        // Put back whenever it is asked for: a reveal mask may have taken the
+        // node in the meantime, and a stale alpha is a clip at the wrong
+        // opacity until it moves again.
+        view.setRenderEffect(bottomEffect ?: return false)
+        return true
     }
 
     /** Share of the height, from the bottom, over which the child dissolves. */

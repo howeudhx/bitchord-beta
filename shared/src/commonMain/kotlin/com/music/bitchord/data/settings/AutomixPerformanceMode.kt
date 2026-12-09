@@ -7,6 +7,13 @@ enum class AutomixPerformanceMode(val inferenceThreads: Int) {
     PERFORMANCE(4),
     ;
 
-    /** Whether analysis should yield to playback rather than compete with it. */
-    val yieldsToPlayback: Boolean get() = this == EFFICIENT
+    /**
+     * Whether analysis yields to playback rather than competing with it.
+     *
+     * Every mode but [PERFORMANCE] does: a pass is tens of seconds of decoding
+     * and inference for a mix the listener hears later, and the track playing
+     * now must not wait behind it. The thread count is what the modes still
+     * differ in, and what to raise when analysis is wanted sooner than that.
+     */
+    val yieldsToPlayback: Boolean get() = this != PERFORMANCE
 }

@@ -38,6 +38,36 @@ class CertificateListTest {
         ]
     """.trimIndent()
 
+    /** The issuer's document as it stands: ADMIN and VVIP first, the free one last. */
+    private val apiList = """
+        [
+          {
+            "Id": "KAWNEW|ADMIN:q7Lk2VnRt9XhJc4dYpE0mA",
+            "Exp": false,
+            "IssueDate": "2026-12-07T13:30:00+07:00",
+            "ExpireDate": null
+          },
+          {
+            "Id": "KAWNEW|ADMIN:Zb3TuW8oGfN1sKa6HrDx5Q",
+            "Exp": false,
+            "IssueDate": "2026-12-07T13:30:00+07:00",
+            "ExpireDate": null
+          },
+          {
+            "Id": "KAWNEW|VVIP:mC9yPe5LvA2jUq7XtBn4gw",
+            "Exp": false,
+            "IssueDate": "2026-12-07T13:30:00+07:00",
+            "ExpireDate": "2030-12-11T23:40:22+07:00"
+          },
+          {
+            "Id": "KAWNEWFREE:A5NbVp6VBZSWyfhMkMaAtrrM9I1dcD",
+            "Exp": false,
+            "IssueDate": "2026-12-09T21:23:00+07:00",
+            "ExpireDate": "2027-01-09T21:23:00+07:00"
+          }
+        ]
+    """.trimIndent()
+
     @Test
     fun `every entry of the list is read`() {
         val entries = CertificateStore.parseList(list)
@@ -123,24 +153,33 @@ class CertificateListTest {
     }
 
     @Test
-    fun `with no id of its own the app takes the first entry`() {
-        val entries = CertificateStore.parseList(list)
+    fun `with no id of its own the app takes the free entry of the api list`() {
+        val entries = CertificateStore.parseList(apiList)
         val resolved = CertificateStore.resolve(entries, savedId = null)
-        assertEquals(entries.first().id, resolved?.id)
-        assertEquals("KAWNEW:q7Lk2VnRt9XhJc4dYpE0mA", resolved?.id)
+        assertEquals("KAWNEWFREE:A5NbVp6VBZSWyfhMkMaAtrrM9I1dcD", resolved?.id)
     }
 
     @Test
-    fun `the first entry is used even when a later one carries an expiry date`() {
-        val entries = CertificateStore.parseList(list)
-        assertNull(CertificateStore.resolve(entries, null)?.expiresAt)
+    fun `the free entry is read with its own dates, not the first entry's`() {
+        val entries = CertificateStore.parseList(apiList)
+        val resolved = CertificateStore.resolve(entries, null)
+        assertEquals(
+            OffsetDateTime.parse("2027-01-09T21:23:00+07:00").toInstant().toEpochMilli(),
+            resolved?.expiresAt,
+        )
     }
 
     @Test
-    fun `an entered id is used instead of the first entry`() {
+    fun `a list with no free entry gives an install without an id nothing`() {
         val entries = CertificateStore.parseList(list)
-        val resolved = CertificateStore.resolve(entries, "KAWNEW:mC9yPe5LvA2jUq7XtBn4gw")
-        assertEquals("KAWNEW:mC9yPe5LvA2jUq7XtBn4gw", resolved?.id)
+        assertNull(CertificateStore.resolve(entries, savedId = null))
+    }
+
+    @Test
+    fun `an entered id is used instead of the free entry`() {
+        val entries = CertificateStore.parseList(apiList)
+        val resolved = CertificateStore.resolve(entries, "KAWNEW|VVIP:mC9yPe5LvA2jUq7XtBn4gw")
+        assertEquals("KAWNEW|VVIP:mC9yPe5LvA2jUq7XtBn4gw", resolved?.id)
     }
 
     @Test

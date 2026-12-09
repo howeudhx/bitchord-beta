@@ -26,6 +26,7 @@ package com.music.bitchord.playback.smart
 import android.content.Context
 import android.media.MediaDataSource
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
@@ -37,7 +38,6 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.AudioCache
@@ -118,6 +118,35 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 power.addThermalStatusListener(Runnable::run) { thermalStatus = it }
             }
         }
+    }
+
+    /**
+     * Whether the phone is on battery saver or under [LOW_BATTERY_PERCENT] off
+     * a charger, from a reading taken at most every [POWER_CHECK_INTERVAL_MS]
+     * so a tick does not pay for a binder call.
+     *
+     * While it holds, no new pass starts: a pass is tens of seconds of decoding
+     * and inference for a transition the listener will hear later, and a phone
+     * trying to reach a charger is the worst place to spend that. The track
+     * gets a plain crossfade, exactly as it does before it has been measured,
+     * and is picked up on a later tick once there is charge to spare.
+     */
+    private var powerCheckedAt = 0L
+    @Volatile private var powerSavingNow = false
+
+    private fun powerSaving(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - powerCheckedAt < POWER_CHECK_INTERVAL_MS) return powerSavingNow
+        powerCheckedAt = now
+        val battery = runCatching { context.getSystemService(BatteryManager::class.java) }.getOrNull()
+        val percent = runCatching { battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }
+            .getOrNull()
+        // -1 where the device does not report it: only a real reading counts,
+        // and a phone on a charger has nothing to save.
+        val low = percent != null && percent in 1 until LOW_BATTERY_PERCENT &&
+            battery?.isCharging != true
+        powerSavingNow = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true || low
+        return powerSavingNow
     }
 
     /**
@@ -302,8 +331,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         if (stopped) return
         if (trackId in running) return
         // A track measured in an earlier session costs nothing to restore, so
-        // only the work below waits for the phone to cool.
+        // only the work below waits for the phone to cool, or to be taken off
+        // its last few percent.
         if (overheated) {
+            restoreOnce(trackId)
+            return
+        }
+        // Battery saver is the user saying the phone should last; a pass is the
+        // last thing it needs. Measured later, mixed plainly until then.
+        if (powerSaving()) {
             restoreOnce(trackId)
             return
         }
@@ -400,10 +436,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
 
         executor.execute {
             try {
-                // Efficient mode yields to decoding and playback rather than
-                // competing for a core. Thread count remains the speed knob.
+                // Yields to decoding and playback rather than competing for a
+                // core, unless the fastest mode was asked for outright: the
+                // phone is playing audio while this runs, and a whole track's
+                // decode is not worth a stutter in it.
                 Process.setThreadPriority(
-                    if (AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT) {
+                    if (AppSettings.automixPerformanceMode.value.yieldsToPlayback) {
                         Process.THREAD_PRIORITY_BACKGROUND
                     } else {
                         Process.THREAD_PRIORITY_DEFAULT
@@ -1567,6 +1605,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
          * presence of one.
          */
         const val NEUTRAL_VOCAL = 0.2
+
+        /** Below this charge, and off a charger, no new pass starts — see [powerSaving]. */
+        const val LOW_BATTERY_PERCENT = 15
+
+        /** How often the battery and the saver are asked again; see [powerSaving]. */
+        const val POWER_CHECK_INTERVAL_MS = 10_000L
 
         /** Model windows over the opening (~45 s) and the ending (~68 s); see [modelWindowSeconds]. */
         const val HEAD_MODEL_WINDOWS = 2
