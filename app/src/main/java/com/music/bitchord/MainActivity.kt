@@ -167,6 +167,7 @@ import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
+import com.music.bitchord.ui.components.GlassAlertHost
 import com.music.bitchord.ui.components.Motion
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
 import com.music.bitchord.ui.components.handleDacVolumeKey
@@ -504,6 +505,10 @@ class MainActivity : AppCompatActivity() {
                         appBackdrop = appBackdrop,
                     )
                 }
+                // In-app alerts, over the page that raised them and under the
+                // certificate gates: the glass card samples the same backdrop
+                // as the bar, which a dialog in its own window could not.
+                GlassAlertHost()
                 // Outside the width constraint, so the notice is a property of
                 // the app and not of whichever page happens to be open: the
                 // certificate is read on every entry and the expired notice

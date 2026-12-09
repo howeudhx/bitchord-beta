@@ -659,12 +659,15 @@ object AppSettings {
      * Plays a looping video behind the cover art on the player when one is
      * published for the track — Spotify's Canvas, Apple's motion artwork.
      *
-     * Costs a video stream on top of the audio one and reaches three
-     * services that have nothing to do with playback, so it stays a switch —
-     * but it is the better default, and most tracks resolve to no canvas at
-     * all. See [CanvasRepository][com.music.bitchord.data.canvas.CanvasRepository].
+     * Off by default: the clips have not had the performance work the rest of
+     * the app has, and most tracks resolve to no canvas at all, so leaving it
+     * on charges every listener for a feature many never see. Turning it on is
+     * a deliberate choice and the switch warns first — see the animated-cover
+     * row in [SettingsSheet][com.music.bitchord.ui.screens.SettingsSheet].
+     * Enabling it also allows the stream over a metered connection.
+     * See [CanvasRepository][com.music.bitchord.data.canvas.CanvasRepository].
      */
-    val animatedCanvas = MutableStateFlow(true)
+    val animatedCanvas = MutableStateFlow(false)
 
     /**
      * Whether [animatedCanvas] is allowed to actually stream on a metered
@@ -1238,7 +1241,7 @@ object AppSettings {
         if (highPerformanceMode.value) {
             reduceDynamicBlur.value = false
         }
-        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
+        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, false)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
@@ -1723,7 +1726,7 @@ object AppSettings {
         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, glassDefaultOn)
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, glassDefaultOn)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
-        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
+        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         reduceAnimation.value = reduceAnimationByUser || systemAnimationsOff
         if (highPerformanceMode.value) reduceDynamicBlur.value = false
@@ -2068,6 +2071,14 @@ object AppSettings {
     fun setAnimatedCanvas(value: Boolean) {
         if (expiredBlocks(!value)) return
         animatedCanvas.value = value
+        if (value) {
+            // Turning clips on turns on the connection they play over as well:
+            // a cover that only moves on Wi-Fi reads as broken on the move, and
+            // nobody switches a feature on to have half of it. The row below
+            // still lets it be narrowed back to Wi-Fi.
+            canvasOverCellular.value = true
+            prefs.edit().putBoolean(KEY_CANVAS_OVER_CELLULAR, true).apply()
+        }
         prefs.edit().putBoolean(KEY_ANIMATED_CANVAS, value).apply()
     }
 

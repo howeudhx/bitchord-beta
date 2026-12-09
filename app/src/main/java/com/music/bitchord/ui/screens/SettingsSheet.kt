@@ -91,6 +91,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import com.music.bitchord.ui.components.GlassAlert
+import com.music.bitchord.ui.components.GlassAlerts
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1313,6 +1315,27 @@ fun SettingsScreen(
             // so searching "spotify" with animated covers switched off turns up
             // the switch that brings the Spotify row back rather than nothing.
             row(animatedCoverArtTitle, "canvas", "video", "spotify") {
+                val warningBody = stringResource(R.string.animated_cover_warning)
+                val warningEnable = stringResource(R.string.animated_cover_warning_enable)
+                val cancelLabel = stringResource(R.string.cancel)
+                // Off is the default and stays one tap; on is a decision, and
+                // the clip's cost is said out loud before it is taken. The
+                // switch itself only moves once the card is confirmed.
+                val toggleAnimatedCanvas = {
+                    if (animatedCanvas) {
+                        AppSettings.setAnimatedCanvas(false)
+                    } else {
+                        GlassAlerts.show(
+                            GlassAlert(
+                                title = animatedCoverArtTitle,
+                                message = warningBody,
+                                confirmLabel = warningEnable,
+                                dismissLabel = cancelLabel,
+                                onConfirm = { AppSettings.setAnimatedCanvas(true) },
+                            ),
+                        )
+                    }
+                }
                 SettingsRow(
                     icon = SfIcons.Animation,
                     title = animatedCoverArtTitle,
@@ -1320,17 +1343,17 @@ fun SettingsScreen(
                     trailing = {
                         IosSwitch(
                             checked = animatedCanvas,
-                            onCheckedChange = AppSettings::setAnimatedCanvas,
+                            onCheckedChange = { toggleAnimatedCanvas() },
                         )
                     },
-                    onClick = { AppSettings.setAnimatedCanvas(!animatedCanvas) },
+                    onClick = { toggleAnimatedCanvas() },
                 )
             }
             // Reads as part of the Animated cover art option above it, not
             // as a separate setting. Nothing to narrow while the clip itself
-            // is off. Defaults to off: a clip loops for as long as its track
-            // plays, so on cellular this is not a one-time video cost but
-            // that cost repeated on every loop — see AppSettings.canvasOverCellular.
+            // is off. Turning the clip on turns this on with it — a cover that
+            // only moves on Wi-Fi reads as broken on the move — so this row is
+            // the way back to Wi-Fi-only, not the way in.
             if (animatedCanvas) {
                 val coverCellularTitle = stringResource(R.string.animated_cover_cellular)
                 row(coverCellularTitle, "canvas", "cellular", divided = false) {
