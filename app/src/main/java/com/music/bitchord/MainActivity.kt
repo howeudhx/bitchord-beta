@@ -391,6 +391,7 @@ import com.music.bitchord.data.canvas.keyColors
 import com.music.bitchord.ui.theme.SystemBarIcons
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
+import com.music.bitchord.ui.performance.resolveCappedRefreshRate
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -403,6 +404,8 @@ import java.util.Locale
 /** A full first screen of a native YouTube Music radio before AutoPlay tops it up. */
 /** How much of an artist page's header scrolls away before the top fade begins. */
 private const val TOP_FADE_START = 0.55f
+/** Low Performance never asks the window for more than this, whatever the panel can do. */
+private const val LOW_POWER_REFRESH_RATE_CAP = 90
 
 /** How much of the header's height the fade takes to reach full strength. */
 private const val TOP_FADE_RAMP = 0.3f
@@ -461,8 +464,13 @@ class MainActivity : AppCompatActivity() {
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
-            LaunchedEffect(highPerformance, performanceRefreshRate, composeView) {
-                applyPerformanceMode(highPerformance, performanceRefreshRate, composeView)
+            LaunchedEffect(highPerformance, performanceRefreshRate, lowPerformance, composeView) {
+                applyPerformanceMode(
+                    highPerformance,
+                    performanceRefreshRate,
+                    lowPerformance,
+                    composeView,
+                )
             }
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -489,7 +497,7 @@ class MainActivity : AppCompatActivity() {
                 val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalLiquidGlassEnabled provides (liquidGlassEnabled && !lowPerformance),
                     LocalAppBackdrop provides appBackdrop,
                     com.music.bitchord.ui.perf.LocalDetailLevel provides detailLevel,
                 ) {
@@ -554,14 +562,27 @@ class MainActivity : AppCompatActivity() {
      * resolution. Android may still lower it for temperature, battery state or
      * hardware limits, which is why Settings describes this as a preference.
      */
-    private fun applyPerformanceMode(enabled: Boolean, refreshRate: Int, composeView: View) {
-        val supportedRefreshRate = composeView.display.resolvePerformanceRefreshRate(refreshRate)
+    private fun applyPerformanceMode(
+        enabled: Boolean,
+        refreshRate: Int,
+        lowPerformance: Boolean,
+        composeView: View,
+    ) {
+        // Low Performance caps the window at 90 Hz and leaves it at the panel's
+        // own rate where that is all it has; a display with nothing under 90 keeps
+        // its slowest mode rather than being asked for something it cannot do.
+        val supportedRefreshRate = if (lowPerformance) {
+            composeView.display.resolveCappedRefreshRate(LOW_POWER_REFRESH_RATE_CAP)
+        } else {
+            composeView.display.resolvePerformanceRefreshRate(refreshRate)
+        }
+        val request = enabled || lowPerformance
         window.attributes = window.attributes.apply {
-            preferredRefreshRate = if (enabled) supportedRefreshRate.toFloat() else 0f
+            preferredRefreshRate = if (request) supportedRefreshRate.toFloat() else 0f
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.setFrameRatePowerSavingsBalanced(!enabled)
-            composeView.requestedFrameRate = if (enabled) {
+            window.setFrameRatePowerSavingsBalanced(!request)
+            composeView.requestedFrameRate = if (request) {
                 supportedRefreshRate.toFloat()
             } else {
                 View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT

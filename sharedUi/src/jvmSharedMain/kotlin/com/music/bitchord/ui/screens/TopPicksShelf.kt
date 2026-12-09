@@ -39,7 +39,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import com.music.bitchord.ui.perf.DetailLevel
 import com.music.bitchord.ui.perf.LocalFeedMoving
+import com.music.bitchord.ui.perf.effectiveDetailLevel
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -433,8 +435,15 @@ private fun ReleaseArt(url: String?, modifier: Modifier, motion: CardMotionSourc
     // steps out as the clip comes in.
     var covered by remember { mutableFloatStateOf(0f) }
     Box(modifier.background(Color.Black)) {
+        // Low Performance draws no backdrop at all: the card is a cover, a caption
+        // and a gradient, which is everything the shape needs.
+        val backdropUrl = if (effectiveDetailLevel() == DetailLevel.Minimal) {
+            null
+        } else {
+            url.croppedAt(BACKDROP_SOURCE_PX).whenArtworkReady()
+        }
         AsyncImage(
-            model = rememberBlurredBackdrop(url.croppedAt(BACKDROP_SOURCE_PX).whenArtworkReady()),
+            model = rememberBlurredBackdrop(backdropUrl),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier

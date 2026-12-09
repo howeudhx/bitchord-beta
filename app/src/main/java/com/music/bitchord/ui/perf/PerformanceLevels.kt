@@ -24,11 +24,11 @@ import androidx.compose.ui.platform.LocalView
 /** A frame that took longer than this is a frame the eye catches, whatever the panel's rate. */
 private const val SLOW_FRAME_NANOS = 33_000_000L
 
-/** Three slow frames inside one gesture's worth of drawing is a device out of its depth. */
-private const val SLOW_FRAME_LIMIT = 3
+/** Two slow frames inside one gesture's worth of drawing is a device out of its depth. */
+private const val SLOW_FRAME_LIMIT = 2
 
 /** How long the app keeps its answer lowered once it has seen frames go over. */
-private const val RECOVERY_HOLD_MS = 5_000L
+private const val RECOVERY_HOLD_MS = 8_000L
 
 /**
  * The app's drawing level, decided once for the whole app:
