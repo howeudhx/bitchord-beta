@@ -57,6 +57,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -64,6 +65,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
+import com.music.bitchord.ui.perf.CeilingWatchers
 import com.music.bitchord.ui.rememberIsForeground
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.music.bitchord.data.Http
@@ -77,7 +79,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -273,6 +274,9 @@ internal fun AndroidCanvasArtworkPlayer(
     val reportResumed by rememberUpdatedState(onResumed)
     val teardown = remember { Teardown() }
     val gate = remember { ResumeGate() }
+    // Reused across moves and captures: see [CanvasFrameBuffers].
+    val stillBuffers = remember { CanvasFrameBuffers() }
+    val frameBuffers = remember { CanvasFrameBuffers() }
 
     val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown, url) else null
     val player = if (nowPlaying) owned?.player else remember { newCanvasDecoder(context) }
@@ -444,13 +448,16 @@ internal fun AndroidCanvasArtworkPlayer(
         val report = reportStill
         val position = player.currentPosition
         val capturedUrl = url
-        val still = view.copyStill(player.videoSize)
+        val still = view.copyStill(stillBuffers, player.videoSize)
         // Do not assign a copy to a new rendition or a replacement surface.
         if (!isActive || !rendered || url != capturedUrl || view.surfaceTexture !== surface) {
-            still?.recycle()
+            still?.let(stillBuffers::release)
             return@LaunchedEffect
         }
-        if (still != null) gate.holdingStill = true
+        if (still != null) {
+            stillBuffers.release(still)
+            gate.holdingStill = true
+        }
         report(still?.asImageBitmap(), position)
     }
 
@@ -486,8 +493,11 @@ internal fun AndroidCanvasArtworkPlayer(
         if (frameCapturePx <= 0) return@LaunchedEffect
         withFrameMillis { }
         val view = textureView ?: return@LaunchedEffect
-        view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
-            ?.let { reportFrame(it.asImageBitmap()) }
+        view.captureAt(frameBuffers, frameCapturePx, clipAspect)
+            ?.let {
+                frameBuffers.release(it)
+                reportFrame(it.asImageBitmap())
+            }
     }
 
     // The opt-in follow-up to the capture above, for a caller that asked for
@@ -518,16 +528,15 @@ internal fun AndroidCanvasArtworkPlayer(
             // so a move neither restarts this loop nor recomposes for it.
             if (pausedNow.value) continue
             val view = textureView ?: continue
-            val frame = view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
+            val frame = view.captureAt(frameBuffers, frameCapturePx, clipAspect)
                 ?: continue
             val signature = frame.colourSignature()
-            if (signature == lastSignature) {
-                wait = (wait * 2).coerceAtMost(interval * 4)
-                continue
+            wait = if (signature == lastSignature) (wait * 2).coerceAtMost(interval * 4) else interval
+            if (signature != lastSignature) {
+                lastSignature = signature
+                reportFrame(frame.asImageBitmap())
             }
-            lastSignature = signature
-            wait = interval
-            reportFrame(frame.asImageBitmap())
+            frameBuffers.release(frame)
         }
     }
 
@@ -714,57 +723,118 @@ internal fun AndroidCanvasArtworkPlayer(
 }
 
 /**
+ * Three bitmaps of one size, taken in turn.
+ *
+ * A picture a copy hands to a caller is theirs to keep drawing — the sleeve
+ * draws the still of the frame it was given, and the backdrop mesh keeps the
+ * frame it was built from — so a copy never writes into a bitmap it handed out
+ * recently. It takes the slot that has been resting the longest: three slots
+ * mean a picture stays intact through two whole captures after the one that
+ * produced it, which is longer than any holder in this player keeps one.
+ * After the first three copies of a size nothing is allocated, where a still
+ * per move and a frame every few seconds were each a fresh 8 MB bitmap and a
+ * fresh collector run.
+ *
+ * A size that differs (one pixel between two renditions is enough) is replaced
+ * rather than reused, and a slot of the wrong size is simply dropped: the
+ * allocation is the thing being avoided, not the buffer count.
+ */
+private class CanvasFrameBuffers(private val slots: BufferSlots = BufferSlots()) {
+
+    fun take(width: Int, height: Int): Bitmap {
+        val slot = slots.take()
+        val held = if (slot >= 0) slotBitmaps[slot].also { slotBitmaps[slot] = null } else null
+        val bitmap = if (held != null && held.width == width && held.height == height && !held.isRecycled) {
+            held
+        } else {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        if (slot >= 0) taken[slot] = bitmap
+        return bitmap
+    }
+
+    /** Done with [bitmap]: its slot is free again for a later copy. */
+    fun release(bitmap: Bitmap) {
+        val slot = taken.indexOfFirst { it === bitmap }
+        if (slot < 0) return
+        taken[slot] = null
+        slotBitmaps[slot] = if (bitmap.isRecycled) null else bitmap
+        slots.giveBack(slot)
+    }
+
+    private val slotBitmaps = arrayOfNulls<Bitmap>(slots.size)
+    private val taken = arrayOfNulls<Bitmap>(slots.size)
+}
+
+/**
+ * Which slot a copy writes into next: round robin over [size] slots, never one
+ * handed out within the last `size - 1` picks. Kept apart from the bitmaps so
+ * the rule can be tested without one.
+ */
+internal class BufferSlots(val size: Int = 3) {
+    private val free = ArrayDeque((0 until size).toList())
+
+    /** The next slot to write into, or -1 when every slot is out. */
+    fun take(): Int = if (free.isEmpty()) -1 else free.removeFirst()
+
+    fun giveBack(slot: Int) {
+        if (slot < 0 || slot >= size || free.contains(slot)) return
+        free.addLast(slot)
+    }
+}
+
+/**
  * A frame off the clip, no bigger than [maxPx] on its longest edge — see
  * [CanvasArtworkPlayer]'s `frameCapturePx`.
  *
- * The aspect is kept rather than squared off. Nothing downstream draws this,
- * but everything downstream *averages* it, and squashing one axis would quietly
- * reweight which part of the frame each average is mostly made of.
+ * Copied off the decoder's own buffer with [PixelCopy], which does the work on
+ * the render thread: `getBitmap` waits at the GPU from the main thread for one
+ * frame, every few seconds, for a picture nobody is shown. Reading the buffer
+ * rather than the drawn view also means there is nothing to correct for: the
+ * view's transform, its letterbox margins and its display-only fade never reach
+ * this, so the clip's own shape comes back with no crop to take afterwards.
+ * Nothing downstream draws this, but everything downstream *averages* it, and
+ * squashing one axis would quietly reweight which part of the frame each
+ * average is mostly made of.
  *
- * Null whenever the view has no frame to give — it is laid out but not yet
- * measured, or its surface has gone. A caller that gets null should keep what
- * it already had; the next tick will have one.
+ * Null whenever the view has no frame to give — its surface has gone, or the
+ * copy failed. A caller that gets null should keep what it already had; the next
+ * tick will have one.
  */
-private fun TextureView.captureAt(
+private suspend fun TextureView.captureAt(
+    buffers: CanvasFrameBuffers,
     maxPx: Int,
     clipAspect: Float,
-    contentMode: CanvasContentMode,
-    alignPortraitTop: Boolean,
 ): Bitmap? {
-    val viewWidth = width
-    val viewHeight = height
-    if (viewWidth <= 0 || viewHeight <= 0) return null
-    val scale = maxPx.toFloat() / maxOf(viewWidth, viewHeight)
-    return runCatching {
-        // TextureView.getBitmap copies its texture layer, before the view's
-        // RenderEffect; the pre-31 mask is on the parent frame instead.
-        // Neither display-only fade is baked into the mesh's sampled frame.
-        val frame = if (scale >= 1f) {
-            getBitmap()
-        } else {
-            getBitmap(
-                (viewWidth * scale).roundToInt().coerceAtLeast(1),
-                (viewHeight * scale).roundToInt().coerceAtLeast(1),
+    val texture = surfaceTexture ?: return null
+    val aspect = clipAspect.takeIf { it.isFinite() && it > 0f }
+        ?: (width.toFloat() / height)
+    if (!aspect.isFinite() || aspect <= 0f) return null
+    val longEdge = maxPx.coerceAtLeast(1)
+    val frameWidth = if (aspect >= 1f) longEdge else (longEdge * aspect).roundToInt().coerceAtLeast(1)
+    val frameHeight = if (aspect >= 1f) (longEdge / aspect).roundToInt().coerceAtLeast(1) else longEdge
+    val frame = buffers.take(frameWidth, frameHeight)
+    val result = suspendCancellableCoroutine<Int> { continuation ->
+        val surface = Surface(texture)
+        try {
+            PixelCopy.request(
+                surface,
+                frame,
+                { code ->
+                    // The request may still be using both objects after cancellation.
+                    surface.release()
+                    if (continuation.isActive) continuation.resume(code) else buffers.release(frame)
+                },
+                mainHandler,
             )
-        } ?: return null
-        if (contentMode != CanvasContentMode.FIT_PORTRAIT || clipAspect >= 1f || clipAspect <= 0f) {
-            return frame
+        } catch (_: IllegalArgumentException) {
+            surface.release()
+            continuation.resume(PixelCopy.ERROR_SOURCE_INVALID)
         }
-
-        // getBitmap includes the view's transform. Read back only at the small
-        // requested size, then exclude the transparent contain margins before
-        // handing pixels to the mesh or legacy palette (both average RGB).
-        val viewAspect = viewWidth.toFloat() / viewHeight
-        val contentWidth = if (clipAspect < viewAspect) frame.height * clipAspect else frame.width.toFloat()
-        val contentHeight = if (clipAspect < viewAspect) frame.height.toFloat() else frame.width / clipAspect
-        val left = ceil((frame.width - contentWidth) / 2f).toInt().coerceIn(0, frame.width - 1)
-        val top = if (alignPortraitTop) 0 else
-            ceil((frame.height - contentHeight) / 2f).toInt().coerceIn(0, frame.height - 1)
-        val right = (frame.width - left).coerceAtLeast(left + 1)
-        val bottom = if (alignPortraitTop) contentHeight.toInt().coerceIn(1, frame.height) else
-            (frame.height - top).coerceAtLeast(top + 1)
-        Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
-    }.getOrNull()
+    }
+    if (result == PixelCopy.SUCCESS) return frame
+    buffers.release(frame)
+    return null
 }
 
 /**
@@ -775,7 +845,7 @@ private fun TextureView.captureAt(
  * as the picture itself: no view transform, no transparent margins, the
  * clip's own shape, for the caller to crop exactly as the view does.
  */
-private suspend fun TextureView.copyStill(video: VideoSize): Bitmap? {
+private suspend fun TextureView.copyStill(buffers: CanvasFrameBuffers, video: VideoSize): Bitmap? {
     val texture = surfaceTexture ?: return null
     val videoWidth = (video.width * video.pixelWidthHeightRatio).roundToInt()
     val videoHeight = video.height
@@ -789,10 +859,9 @@ private suspend fun TextureView.copyStill(video: VideoSize): Bitmap? {
         width.toFloat() / videoWidth,
         height.toFloat() / videoHeight,
     )
-    val bitmap = Bitmap.createBitmap(
+    val bitmap = buffers.take(
         (videoWidth * scale).roundToInt().coerceAtLeast(1),
         (videoHeight * scale).roundToInt().coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888,
     )
     val result = suspendCancellableCoroutine<Int> { continuation ->
         val surface = Surface(texture)
@@ -803,7 +872,7 @@ private suspend fun TextureView.copyStill(video: VideoSize): Bitmap? {
                 { result ->
                     // The request may still be using both objects after cancellation.
                     surface.release()
-                    if (continuation.isActive) continuation.resume(result) else bitmap.recycle()
+                    if (continuation.isActive) continuation.resume(result) else buffers.release(bitmap)
                 },
                 mainHandler,
             )
@@ -819,7 +888,7 @@ private suspend fun TextureView.copyStill(video: VideoSize): Bitmap? {
     // full-size GPU readback on the main thread at the exact moment a drag
     // begins, which is what falling back to [captureAt] here did.
     Log.w(TAG, "still copy failed ($result), keeping the paused frame")
-    bitmap.recycle()
+    buffers.release(bitmap)
     return null
 }
 
@@ -1323,6 +1392,18 @@ internal fun mimeTypeOf(url: String): String? {
 }
 
 /**
+ * The frame rates a manifest actually offers, for the one log line that explains
+ * why a ceiling was dropped instead of leaving the sleeve blank.
+ */
+private fun videoFrameRates(tracks: Tracks): String = tracks.groups
+    .filter { it.type == C.TRACK_TYPE_VIDEO }
+    .flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).frameRate } }
+    .filter { it > 0f }
+    .distinct()
+    .sorted()
+    .joinToString(", ") { it.roundToInt().toString() }
+
+/**
  * Tear a stopped decoder down away from the UI thread.
  *
  * `release()` joins the decoder's playback thread, which costs the caller 40–50 ms
@@ -1338,6 +1419,9 @@ private val decoderTeardown = Executors.newSingleThreadExecutor { task ->
 }
 
 internal fun releaseCanvasDecoder(player: ExoPlayer) {
+    // Dropped before the teardown, so a ceiling that moves afterwards does not
+    // reach a player that is already gone.
+    CanvasPlaybackLimits.unwatch(player)
     decoderTeardown.execute {
         if (runCatching { player.release() }.isFailure) {
             Handler(Looper.getMainLooper()).post { runCatching { player.release() } }
@@ -1365,23 +1449,11 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
             .setMaxVideoSize(sleeveCeilingPx, sleeveCeilingPx)
-            .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
+            .apply { CanvasPlaybackLimits.effectiveMaxFrameRate?.let(::setMaxVideoFrameRate) }
             .build()
-        player.addListener(object : Player.Listener {
-            // A size ceiling filters renditions out rather than downscaling them,
-            // so a cover whose only rendition is above it would leave the sleeve
-            // blank. At READY the formats are known; if the manifest has video
-            // and none of it was selected, the ceiling is what got in the way.
-            override fun onTracksChanged(tracks: Tracks) {
-                val capped = player.trackSelectionParameters.maxVideoWidth != Int.MAX_VALUE
-                if (!capped || player.playbackState != Player.STATE_READY) return
-                val hasVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
-                if (!hasVideo || tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
-                    .build()
-            }
-        })
+        val ceilingListener = CanvasCeilingListener(player)
+        player.addListener(ceilingListener)
+        CanvasPlaybackLimits.watch(player, ceilingListener::ceilingChanged)
         return player
     } catch (e: Exception) {
         runCatching { player.release() }
@@ -1461,6 +1533,77 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
 }
 
 /**
+ * Keeps one decoder's frame-rate ceiling in step with the phone.
+ *
+ * Both ceilings filter renditions out rather than scaling them down, so a cover
+ * whose only rendition is above one of them would leave the sleeve blank. At READY
+ * the formats are known — measured from the manifest, not assumed — and the ceiling
+ * that got in the way is the one that goes, for that clip only.
+ *
+ * A decoder also outlives the level it was built at, and the phone changes under it
+ * while a clip plays: battery saver comes on, or the case warms up. So the ceiling
+ * follows [CanvasPlaybackLimits] as it moves instead of the value in force when the
+ * decoder was built.
+ */
+private class CanvasCeilingListener(private val player: ExoPlayer) : Player.Listener {
+    /** This source has already been measured above the frame ceiling. */
+    private var aboveCeiling = false
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        aboveCeiling = false
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        if (player.playbackState != Player.STATE_READY) return
+        if (tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) return
+        val parameters = player.trackSelectionParameters
+        if (tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            followCeiling(parameters)
+            return
+        }
+        val builder = parameters.buildUpon()
+        if (parameters.maxVideoFrameRate != Int.MAX_VALUE) {
+            aboveCeiling = true
+            Log.i(TAG, "clip has no ${parameters.maxVideoFrameRate} fps rendition: ${videoFrameRates(tracks)}")
+            player.trackSelectionParameters = builder.setMaxVideoFrameRate(Int.MAX_VALUE).build()
+            return
+        }
+        if (parameters.maxVideoWidth != Int.MAX_VALUE) {
+            player.trackSelectionParameters = builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).build()
+        }
+    }
+
+    /**
+     * Either ceiling moved while a clip was on screen. Track selection is the
+     * decoder's own business, so the answer is given on its application thread;
+     * nothing is done to one that is stopped, which takes the current ceiling when
+     * it is prepared again.
+     */
+    fun ceilingChanged() {
+        // A decoder can be released between the warning and the answer; a move that
+        // lands on one is dropped rather than taking the main thread down with it.
+        val apply = Runnable { runCatching { followCeiling(player.trackSelectionParameters) } }
+        if (Looper.myLooper() == player.applicationLooper) {
+            apply.run()
+        } else {
+            Handler(player.applicationLooper).post(apply)
+        }
+    }
+
+    private fun followCeiling(parameters: TrackSelectionParameters) {
+        if (aboveCeiling || player.playbackState == Player.STATE_IDLE) return
+        // No ceiling at all is a ceiling of "anything", so a decoder that was built
+        // while the phone was saving power goes back to the source's own rate once
+        // it stops.
+        val ceiling = CanvasPlaybackLimits.effectiveMaxFrameRate ?: Int.MAX_VALUE
+        if (parameters.maxVideoFrameRate == ceiling) return
+        player.trackSelectionParameters = parameters.buildUpon()
+            .setMaxVideoFrameRate(ceiling)
+            .build()
+    }
+}
+
+/**
  * A ceiling on the frame rate canvas videos are decoded at, or null for none.
  * Left unset on the phone; the Android TV app sets it, where a looping 60 fps
  * clip behind the player costs GPU the television does not have to spare.
@@ -1471,4 +1614,52 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
 object CanvasPlaybackLimits {
     @Volatile
     var maxFrameRate: Int? = null
+        set(value) {
+            field = value
+            publish()
+        }
+
+    /**
+     * The ceiling a hot or saving phone asks for, kept in step by
+     * [com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure]. Every decoded
+     * frame of a clip goes through the sleeve's blend and, while it fades, an
+     * offscreen pass as well, so half the frames at 30 fps is half that work.
+     */
+    @Volatile
+    var pressureFrameRate: Int? = null
+        set(value) {
+            field = value
+            publish()
+        }
+
+    /** The lowest ceiling anyone asked for — the television's 24 wins over the phone's 30. */
+    val effectiveMaxFrameRate: Int?
+        get() = listOfNotNull(maxFrameRate, pressureFrameRate).minOrNull()
+
+    /**
+     * The decoders alive right now, so a ceiling that moves reaches the clip on
+     * screen and not only the next one. Keyed by decoder so a released one is
+     * dropped rather than kept here for the life of the app.
+     */
+    private val live = CeilingWatchers<ExoPlayer>()
+
+    internal fun watch(player: ExoPlayer, onCeilingChanged: () -> Unit) {
+        live.watch(player, onCeilingChanged)
+    }
+
+    internal fun unwatch(player: ExoPlayer) {
+        live.unwatch(player)
+    }
+
+    /** Moves every live decoder to the new ceiling, unless nothing changed. */
+    private fun publish() {
+        val current = effectiveMaxFrameRate
+        if (current == published) return
+        published = current
+        live.publish()
+    }
+
+    /** The ceiling last handed to the live decoders. */
+    @Volatile
+    private var published: Int? = null
 }

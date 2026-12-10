@@ -355,6 +355,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.onSizeChanged
 import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
+import com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure
 import com.music.bitchord.ui.perf.rememberDetailLevel
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
@@ -461,6 +462,9 @@ class MainActivity : AppCompatActivity() {
             // switch, the system's battery saver, or frames that have just gone
             // over budget. See [com.music.bitchord.ui.perf.rememberDetailLevel].
             val detailLevel = rememberDetailLevel(lowPerformance)
+            // A saving or warming phone decodes canvas clips at 30 fps, not the
+            // source's rate; see [com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure].
+            rememberCanvasFrameRatePressure()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
