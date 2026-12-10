@@ -764,6 +764,7 @@ private fun redeemMessage(result: CertificateStore.RedeemResult): String = when 
     CertificateStore.RedeemResult.NOT_FOUND -> stringResource(R.string.certificate_enter_not_found)
     CertificateStore.RedeemResult.EXPIRED -> stringResource(R.string.certificate_enter_expired)
     CertificateStore.RedeemResult.UNREACHABLE -> stringResource(R.string.certificate_enter_unreachable)
+    CertificateStore.RedeemResult.NOT_ALLOWED -> stringResource(R.string.certificate_enter_not_allowed)
     // Installed, and it reads as an expired certificate from here on: the card
     // says so, and the ladder starts on the next frame.
     CertificateStore.RedeemResult.EXPIRED_ACCEPTED -> stringResource(R.string.certificate_enter_ok)

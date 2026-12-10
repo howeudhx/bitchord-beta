@@ -1574,6 +1574,10 @@
     <string name="certificate_lock_title">The app is locked</string>
     <string name="certificate_lock_body">The certificate has expired, and without a usable one nothing in the app can be used. Enter a certificate that has not expired to use it again.</string>
     <string name="certificate_lock_action">Enter certificate</string>
+    <string name="certificate_denied_body">Unable to confirm the right to use this app. Please try again or contact the developer.</string>
+    <string name="certificate_denied_device">Device: %1$s</string>
+    <string name="certificate_denied_retry">Try again</string>
+    <string name="certificate_enter_not_allowed">This certificate is not issued for this phone or this app version.</string>
     <string name="certificate_enter_title">Enter certificate</string>
     <string name="certificate_enter_body">Paste the ID this certificate was issued under. It is checked against the issuer list before it is saved.</string>
     <string name="certificate_enter_label">Certificate ID</string>

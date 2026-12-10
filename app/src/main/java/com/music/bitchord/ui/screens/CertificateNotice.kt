@@ -290,8 +290,11 @@ internal fun CertificateAccessGate() {
     val context = LocalContext.current
     remember(context) { CertificateStore.load(context) }
     val locked by CertificateStore.accessLocked.collectAsStateWithLifecycle()
+    val denial by CertificateStore.denial.collectAsStateWithLifecycle()
     if (!locked) return
     var entering by rememberSaveable { mutableStateOf(false) }
+    var retrying by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Dialog(
         onDismissRequest = {},
@@ -327,11 +330,44 @@ internal fun CertificateAccessGate() {
                 )
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    text = stringResource(R.string.certificate_lock_body),
+                    text = stringResource(
+                        if (denial == null) R.string.certificate_lock_body
+                        else R.string.certificate_denied_body,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (denial != null) {
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.certificate_denied_device,
+                            CertificateStore.deviceLabel,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.size(16.dp))
+                    Button(
+                        onClick = {
+                            retrying = true
+                            scope.launch {
+                                CertificateStore.refresh(context)
+                                retrying = false
+                            }
+                        },
+                        enabled = !retrying,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.certificate_denied_retry),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
                 Spacer(Modifier.size(24.dp))
                 Button(
                     onClick = { entering = true },

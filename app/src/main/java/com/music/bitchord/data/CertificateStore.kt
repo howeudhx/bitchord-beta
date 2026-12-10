@@ -1,7 +1,9 @@
 package com.music.bitchord.data
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -59,6 +62,14 @@ object CertificateStore {
     private const val KEY_CHECKED_AT = "checked_at"
     private const val KEY_PENALTY = "penalty"
     private const val KEY_EXPIRED_SINCE = "expired_since"
+
+    /**
+     * The last refusal, kept so a restart stays locked instead of showing the
+     * app for the seconds before the first read: a phone the list does not name
+     * does not become allowed by closing the app. Cleared on the first entry
+     * that fits this phone and this build.
+     */
+    private const val KEY_DENIAL = "denial"
 
     /** A day, for counting how long the certificate has been expired. */
     const val DAY_MS = 24L * 60 * 60 * 1000
@@ -178,13 +189,40 @@ object CertificateStore {
         val expired: Boolean,
         val issuedAt: Long? = null,
         val expiresAt: Long? = null,
+        /**
+         * The app versions the entry runs on: null or `ALL` for any version,
+         * else one version such as `1.5` — that version only, not `1.4` or
+         * `1.6`. Absent reads as `ALL`, so a document written before the field
+         * existed keeps working.
+         */
+        val version: String? = null,
+        /**
+         * The phones the entry runs on: empty or a single `ALL` for any model,
+         * else the model identifiers it is issued for (`X6873`, or the name
+         * the model is sold under). Matched against the device, see
+         * [deviceAllows].
+         */
+        val devices: List<String> = emptyList(),
     ) {
         /** `Exp` alone, plus an `ExpireDate` that has already gone by. */
         fun isExpired(now: Long): Boolean = expired || (expiresAt != null && expiresAt <= now)
     }
 
+    /** Why a certificate the list knows is not usable on this install. */
+    enum class Denial { DEVICE, VERSION }
+
     /** What entering an ID produced, so the page can say why it refused. */
-    enum class RedeemResult { ACCEPTED, MALFORMED, NOT_FOUND, EXPIRED, UNREACHABLE, EXPIRED_ACCEPTED }
+    enum class RedeemResult {
+        ACCEPTED,
+        MALFORMED,
+        NOT_FOUND,
+        EXPIRED,
+        UNREACHABLE,
+        EXPIRED_ACCEPTED,
+
+        /** The entry exists but names another phone or another app version. */
+        NOT_ALLOWED,
+    }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -220,6 +258,22 @@ object CertificateStore {
      */
     private val _accessLocked = MutableStateFlow(false)
     val accessLocked: StateFlow<Boolean> = _accessLocked.asStateFlow()
+
+    /**
+     * Set when the list knows the certificate but not for this phone or this
+     * build of the app: the gate says so instead of claiming the certificate
+     * is expired, and [clearLapse] takes it away again on the first entry that
+     * does fit.
+     */
+    private val _denial = MutableStateFlow<Denial?>(null)
+    val denial: StateFlow<Denial?> = _denial.asStateFlow()
+
+    /**
+     * This phone as the `Device` field is judged against, for the gate to show
+     * back to whoever reads it: a phone the list does not name is answered
+     * "contact the developer", and this line is what the developer needs.
+     */
+    val deviceLabel: String get() = identity().label
 
     /** Lives as long as the process; the ticker is the only thing that uses it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -305,14 +359,25 @@ object CertificateStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _penaltyLevel.value = prefs.getInt(KEY_PENALTY, 0).coerceIn(0, MAX_PENALTY)
         val id = prefs.getString(KEY_ID, null)?.takeIf { it.isNotBlank() }
+        _hasCertificateId.value = id != null
+        _ownId.value = id
+        // A restart on a refused phone comes back refused, before any network
+        // read: the gate is the first thing shown, not the player.
+        val refused = prefs.getString(KEY_DENIAL, null)
+            ?.let { name -> Denial.entries.firstOrNull { it.name == name } }
+        if (refused != null) {
+            _certificate.value = null
+            _denial.value = refused
+            AppSettings.setOptimizationSuspended(true)
+            lockAccess()
+            return
+        }
         if (id == null) {
             // No ID of the user's own: the free entry of the list vouches, and
             // that entry is only known after the read. Nothing is suspended on
             // entry — the API's answer decides.
             return
         }
-        _hasCertificateId.value = true
-        _ownId.value = id
         val saved = Certificate(
             id = id,
             expired = prefs.getBoolean(KEY_EXPIRED, false),
@@ -378,6 +443,8 @@ object CertificateStore {
                 // The API answered and does not know the saved ID any more:
                 // that is "no certificate", not "still valid".
                 _rejected.value = true
+                _denial.value = null
+                clearRefusal(context)
                 _certificate.value = null
                 expiryJob?.cancel()
                 AppSettings.setOptimizationSuspended(true)
@@ -385,6 +452,26 @@ object CertificateStore {
                 lockAccess()
                 return@withContext true
             }
+            val refusal = refusalOf(entry)
+            if (refusal != null) {
+                // The list knows the certificate but not for this phone or this
+                // build: no access at all, and the gate says which. The saved ID
+                // is kept, so a corrected list or an allowed device picks it up
+                // again on the next read.
+                _rejected.value = false
+                _certificate.value = null
+                expiryJob?.cancel()
+                AppSettings.setOptimizationSuspended(true)
+                _denial.value = refusal
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_DENIAL, refusal.name)
+                    .apply()
+                Log.w(TAG, "Certificate refused ($refusal) on this install")
+                lockAccess()
+                return@withContext true
+            }
+            _denial.value = null
+            clearRefusal(context)
             val now = System.currentTimeMillis()
             val fresh = Certificate(
                 id = entry.id,
@@ -451,6 +538,12 @@ object CertificateStore {
                 ?: return@withContext RedeemResult.NOT_FOUND
             val now = System.currentTimeMillis()
             if (entry.isExpired(now)) return@withContext RedeemResult.EXPIRED
+            // An entry that names another phone or another build is not this
+            // install's to take: refused here, before anything is written.
+            if (refusalOf(entry) != null) {
+                Log.w(TAG, "Certificate not allowed on this install")
+                return@withContext RedeemResult.NOT_ALLOWED
+            }
             val fresh = Certificate(
                 id = entry.id,
                 expired = false,
@@ -463,6 +556,8 @@ object CertificateStore {
             _certificate.value = fresh
             _hasCertificateId.value = true
             _rejected.value = false
+            _denial.value = null
+            clearRefusal(context)
             clearPenalty(context)
             applyOptimizationState(context, fresh)
             scheduleExpiry(context, fresh)
@@ -590,8 +685,111 @@ object CertificateStore {
             expired = expired,
             issuedAt = parseDate(field(obj, "IssueDate")?.jsonPrimitive?.contentOrNull),
             expiresAt = parseDate(field(obj, "ExpireDate")?.jsonPrimitive?.contentOrNull),
+            version = field(obj, "Version")?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            devices = devicesOf(field(obj, "Device")),
         )
     }
+
+    /**
+     * `"ALL"` and one name read the same as a list of names: the field is
+     * written both ways in the issuer's document.
+     */
+    private fun devicesOf(element: JsonElement?): List<String> = when (element) {
+        is JsonArray -> element.mapNotNull { it.jsonPrimitive.contentOrNull }
+        is JsonPrimitive -> element.contentOrNull?.let { listOf(it) }.orEmpty()
+        else -> emptyList()
+    }.map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Where this phone and this build sit against the entry, if they don't. */
+    internal fun refusalOf(
+        entry: Entry,
+        appVersion: String = BuildConfig.VERSION_NAME,
+        device: DeviceIdentity = identity(),
+    ): Denial? = when {
+        !versionAllows(entry.version, appVersion) -> Denial.VERSION
+        !deviceAllows(entry.devices, device) -> Denial.DEVICE
+        else -> null
+    }
+
+    /**
+     * `ALL`, a missing field or a version that does not read as a number allows
+     * every build; a numbered version allows exactly that one, so `1.5` is not
+     * `1.4.2` and not `1.1.5`, and `1.5.0` is still `1.5`.
+     */
+    internal fun versionAllows(version: String?, appVersion: String): Boolean {
+        val wanted = version?.trim().orEmpty()
+        if (wanted.isEmpty() || wanted.equals(ALL, ignoreCase = true)) return true
+        val expected = versionParts(wanted) ?: return true
+        return expected == versionParts(appVersion)
+    }
+
+    private fun versionParts(version: String): List<Int>? {
+        val head = version.trim().substringBefore('-').substringBefore('+')
+        if (head.isEmpty()) return null
+        val parts = head.split('.').map { it.trim().toIntOrNull() ?: return null }
+        return parts.dropLastWhile { it == 0 }.ifEmpty { listOf(0) }
+    }
+
+    /**
+     * `ALL`, or no names at all, allows every model. Otherwise the entry has to
+     * name this phone: a match on the build's own model identifiers (`X6873`,
+     * the same value the bootloader and the settings page report) is enough on
+     * its own, while the name the phone is sold under never is — a phone that
+     * carries the right marketing name but a different model does not match.
+     */
+    internal fun deviceAllows(devices: List<String>, device: DeviceIdentity): Boolean {
+        if (devices.isEmpty() || devices.any { it.equals(ALL, ignoreCase = true) }) return true
+        val identifiers = listOf(device.model, device.device, device.board)
+            .flatMap { identityValues(it) }
+        return devices.any { wanted ->
+            val key = keyOf(wanted)
+            key.isNotEmpty() && identifiers.any { it == key }
+        }
+    }
+
+    /** The normalised form plus its tokens: `Infinix-X6873` also answers `X6873`. */
+    private fun identityValues(value: String): List<String> {
+        val key = keyOf(value)
+        if (key.isEmpty()) return emptyList()
+        return listOf(key) + value.lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .map { keyOf(it) }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun keyOf(value: String): String =
+        value.lowercase().filter { it.isLetterOrDigit() }
+
+    /** This build's own identity — the values a `Device` name is compared with. */
+    internal data class DeviceIdentity(
+        val model: String,
+        val device: String,
+        val board: String,
+        val manufacturer: String,
+    ) {
+        /** What the gate shows, so a refused phone can be added to the list. */
+        val label: String
+            get() = listOf(manufacturer, model)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) }
+                .distinct()
+                .joinToString(" ")
+                .ifBlank { model.ifBlank { "unknown" } }
+    }
+
+    @Volatile
+    private var deviceRead: DeviceIdentity? = null
+
+    /** `Build.*` is cheap but it is read once per process: it never changes. */
+    private fun identity(): DeviceIdentity = deviceRead ?: DeviceIdentity(
+        model = Build.MODEL.orEmpty(),
+        device = Build.DEVICE.orEmpty(),
+        board = Build.BOARD.orEmpty(),
+        manufacturer = Build.MANUFACTURER.orEmpty(),
+    ).also { deviceRead = it }
+
+    private const val ALL = "ALL"
 
     /** `2026-12-07T13:30:00+07:00`, or a bare instant; anything else is no date. */
     private fun parseDate(text: String?): Long? {
@@ -756,9 +954,17 @@ object CertificateStore {
 
     private fun clearLapse(context: Context) {
         _expiredSince.value = null
+        _denial.value = null
         _accessLocked.value = false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putLong(KEY_EXPIRED_SINCE, 0L)
+            .remove(KEY_DENIAL)
+            .apply()
+    }
+
+    private fun clearRefusal(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_DENIAL)
             .apply()
     }
 
