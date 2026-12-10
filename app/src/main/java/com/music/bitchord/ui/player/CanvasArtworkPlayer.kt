@@ -57,6 +57,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -1346,6 +1347,13 @@ internal fun releaseCanvasDecoder(player: ExoPlayer) {
 
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
 internal fun newCanvasDecoder(context: Context): ExoPlayer {
+    // A square sleeve cannot show more pixels than the screen's shorter side, so
+    // a 1440p or 4K cover is decoded whole and then squeezed into 300dp. The
+    // quarter again is slack: it leaves an ordinary 1080p clip alone and still
+    // cuts the renditions that cost the most. A single-rendition source above
+    // the ceiling keeps its picture — see the listener below.
+    val shorterScreenSide = context.resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }
+    val sleeveCeilingPx = (shorterScreenSide * 5 / 4).coerceAtLeast(720)
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
@@ -1356,8 +1364,24 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            .setMaxVideoSize(sleeveCeilingPx, sleeveCeilingPx)
             .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
             .build()
+        player.addListener(object : Player.Listener {
+            // A size ceiling filters renditions out rather than downscaling them,
+            // so a cover whose only rendition is above it would leave the sleeve
+            // blank. At READY the formats are known; if the manifest has video
+            // and none of it was selected, the ceiling is what got in the way.
+            override fun onTracksChanged(tracks: Tracks) {
+                val capped = player.trackSelectionParameters.maxVideoWidth != Int.MAX_VALUE
+                if (!capped || player.playbackState != Player.STATE_READY) return
+                val hasVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                if (!hasVideo || tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .build()
+            }
+        })
         return player
     } catch (e: Exception) {
         runCatching { player.release() }
@@ -1440,6 +1464,9 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
  * A ceiling on the frame rate canvas videos are decoded at, or null for none.
  * Left unset on the phone; the Android TV app sets it, where a looping 60 fps
  * clip behind the player costs GPU the television does not have to spare.
+ *
+ * Resolution is not set here: the phone gets its own ceiling from the sleeve's
+ * size in `newCanvasDecoder`, which is where the track selection is built.
  */
 object CanvasPlaybackLimits {
     @Volatile

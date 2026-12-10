@@ -190,6 +190,9 @@ class PartySync(
 
     private var lastPartyCode: String? = null
 
+    /** The in-party tick, see [startPolling]. Runs only while a party is open. */
+    private var pollJob: Job? = null
+
     fun start() {
         jobs += scope.launch {
             ListenTogether.state
@@ -220,6 +223,25 @@ class PartySync(
                 }
         }
         jobs += scope.launch {
+            // The poll below exists for a party and for nothing else: it is what
+            // catches a device up on controls that arrived over the socket, and
+            // what reopens a socket the system closed under a party older than
+            // the screen. Outside one there is nothing to catch up with, so it
+            // is stopped rather than left ticking every 700ms forever.
+            ListenTogether.state
+                .map { it.inParty }
+                .distinctUntilChanged()
+                .collect { inParty -> if (inParty) startPolling() else stopPolling() }
+        }
+    }
+
+    /**
+     * The in-party tick: [TICK_MS] while a party is open, nothing at all
+     * otherwise. Idempotent — a second call while it is running does nothing.
+     */
+    private fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
             while (true) {
                 delay(TICK_MS)
                 // The screen is the only thing that opens this socket otherwise,
@@ -227,16 +249,22 @@ class PartySync(
                 // system into a party it is still a member of has the membership
                 // but no connection, and would sit silently out of step; this is
                 // what puts it back. Idempotent — it returns immediately when a
-                // socket is already up, or when there is no party.
-                if (ListenTogether.state.value.inParty) ListenTogether.ensureConnected()
+                // socket is already up.
+                ListenTogether.ensureConnected()
                 reconcile()
             }
         }
     }
 
+    private fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
     fun stop() {
         jobs.forEach(Job::cancel)
         jobs.clear()
+        stopPolling()
         publishJob?.cancel()
         startJob?.cancel()
     }

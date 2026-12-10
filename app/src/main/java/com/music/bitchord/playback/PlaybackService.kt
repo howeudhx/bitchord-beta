@@ -173,7 +173,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -1012,6 +1014,10 @@ class PlaybackService : MediaLibraryService() {
                 exoPlayer.pause()
                 return
             }
+            // Wakes the direct-window poll, which sleeps for two seconds while
+            // paused, so a track that starts now gets its window at once
+            // instead of up to two seconds later.
+            if (isPlaying) directWindowWake.tryEmit(Unit)
             // The only number that describes what a listener actually
             // waits through. Every other timing in this app measures one
             // leg of getting a track started — a resolve, a client walk, an
@@ -1343,7 +1349,10 @@ class PlaybackService : MediaLibraryService() {
             )
             activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
             applySpatialAudioEnabled()
-            publishNerdStats()
+            // Forced: the renderer can hand back a format that compares equal on
+            // the fields [NerdKey] keeps while the declared bitrate or the
+            // source name behind it has changed.
+            publishNerdStats(force = true)
             currentAudioInputFormat = format
             applyOutputRoute()
         }
@@ -6743,18 +6752,53 @@ class PlaybackService : MediaLibraryService() {
                 localBitrateCache[mediaId] = kbps
                 withContext(Dispatchers.Main) {
                     if (player?.currentMediaItem?.mediaId == mediaId) {
-                        publishNerdStats()
+                        publishNerdStats(force = true)
                     }
                 }
             }
         }
     }
 
-    private fun publishNerdStats() {
+    /**
+     * The stream the last publish was built from, so a repeat of it costs
+     * nothing. Everything in a snapshot — the renderer format, the declared
+     * format, the source name — stays put for the length of a track, and the
+     * panel is a diagnostic: the five-second call in the progress loop is there
+     * to catch a format that settled late, not to recompute a steady one.
+     */
+    private data class NerdKey(
+        val mediaId: String?,
+        val mimeType: String?,
+        val codecs: String?,
+        val bitrate: Int,
+        val averageBitrate: Int,
+        val sampleRate: Int,
+        val channelCount: Int,
+    )
+
+    private var publishedNerdKey: NerdKey? = null
+    private var publishedNerdGeneration = 0L
+
+    private fun publishNerdStats(force: Boolean = false) {
         val player = player ?: return
         val format = player.audioFormat
         val mediaId = player.currentMediaItem?.mediaId
+        val key = NerdKey(
+            mediaId = mediaId,
+            mimeType = format?.sampleMimeType,
+            codecs = format?.codecs,
+            bitrate = format?.bitrate ?: 0,
+            averageBitrate = format?.averageBitrate ?: 0,
+            sampleRate = format?.sampleRate ?: 0,
+            channelCount = format?.channelCount ?: 0,
+        )
+        // A cleared panel (generation bump) has to be filled again even when the
+        // stream is the one this last published, so the generation is part of
+        // the test rather than the key.
         val generation = NerdStats.currentGeneration
+        if (!force && key == publishedNerdKey && generation == publishedNerdGeneration) return
+        publishedNerdKey = key
+        publishedNerdGeneration = generation
         val measured = format?.measure()
         // DSD reaches the renderer already decimated to PCM (DsdExtractor), so
         // its sample mime is `audio/raw`; the extractor leaves `dsd64` and the
@@ -6823,7 +6867,13 @@ class PlaybackService : MediaLibraryService() {
                     val bytes = AudioCache.contentLengthOf(uri)
                     if (bytes > 0) {
                         val kbps = (bytes * 8 / durationMs).toInt()
-                        if (kbps > 0) measuredBitrateCache[key] = kbps
+                        if (kbps > 0) {
+                            measuredBitrateCache[key] = kbps
+                            // This is the answer to a number the panel may
+                            // already be showing as unknown, and nothing else
+                            // would publish it: the poll skips an unchanged key.
+                            scope.launch { publishNerdStats(force = true) }
+                        }
                     }
                 } finally {
                     measuringBitrate.remove(key)
@@ -7371,12 +7421,36 @@ class PlaybackService : MediaLibraryService() {
     /** When the listener last seeked, so [driveDirectWindow] can tell a scrub from playback. */
     private var lastSeekAt = 0L
 
+    /**
+     * Wakes [watchDirectWindow] the moment playback starts.
+     *
+     * Paused, the poll sleeps for [DIRECT_WINDOW_PAUSED_STEP_MS], which would
+     * otherwise be time the next track's window spends unopened. Emitted from
+     * `onIsPlayingChanged`; conflated, since one wake is all a tick needs.
+     */
+    private val directWindowWake = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** What is audible right now, for [DirectSourceGate]. */
+    private fun audibleIds(exoPlayer: ExoPlayer): Set<String> = buildSet {
+        exoPlayer.currentMediaItem?.mediaId?.let(::add)
+        if (crossfade?.isTransitioning() == true) spare?.currentMediaItem?.mediaId?.let(::add)
+    }
+
     /** Ticks [driveDirectWindow] for as long as the service runs. */
     private fun watchDirectWindow() {
         scope.launch {
             while (isActive) {
                 driveDirectWindow()
-                delay(DIRECT_WINDOW_STEP_MS)
+                // Faster only while there is a playhead to open a window for;
+                // a paused queue wakes on `onIsPlayingChanged` instead.
+                if (player?.isPlaying == true) {
+                    delay(DIRECT_WINDOW_STEP_MS)
+                } else {
+                    withTimeoutOrNull(DIRECT_WINDOW_PAUSED_STEP_MS) { directWindowWake.first() }
+                }
             }
         }
     }
@@ -7396,13 +7470,20 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun driveDirectWindow() {
         val exoPlayer = player ?: return
-        checkSubstituteLength(exoPlayer)
-        val audible = buildSet {
-            exoPlayer.currentMediaItem?.mediaId?.let(::add)
-            if (crossfade?.isTransitioning() == true) spare?.currentMediaItem?.mediaId?.let(::add)
+        // First, because it is the state this runs in most of the time: a
+        // service that is alive and paused. Both calls under it need a playhead
+        // that is moving — the length check measures a copy that has just
+        // opened, and the window is a countdown paused playback is not
+        // approaching. What is audible is still refreshed, so a skip made while
+        // paused closes the previous track's read-ahead.
+        val audible = audibleIds(exoPlayer)
+        if (!exoPlayer.isPlaying) {
+            if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
+            return
         }
+        checkSubstituteLength(exoPlayer)
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
-        if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying) return
+        if (!DirectSourceGate.isActive()) return
         if (SystemClock.elapsedRealtime() - lastSeekAt < SEEK_SETTLE_MS) return
         val current = exoPlayer.currentMediaItem ?: return
         val nextIndex = exoPlayer.nextMediaItemIndex
@@ -10635,6 +10716,15 @@ class PlaybackService : MediaLibraryService() {
 
         /** How often [driveDirectWindow] checks whether the next track's window has opened. */
         const val DIRECT_WINDOW_STEP_MS = 500L
+
+        /**
+         * How often it ticks while nothing is playing.
+         *
+         * Paused there is no transition to open a window for, and the work per
+         * tick buys nothing; `onIsPlayingChanged` wakes it the moment a track
+         * starts again. Four times fewer wake-ups for a paused queue.
+         */
+        const val DIRECT_WINDOW_PAUSED_STEP_MS = 2_000L
 
         /**
          * How long the playhead has to run on its own after a seek before the

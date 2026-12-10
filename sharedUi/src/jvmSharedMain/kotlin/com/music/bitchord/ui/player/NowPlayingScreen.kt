@@ -1473,15 +1473,18 @@ fun NowPlayingScreen(
     }
 
     // Lyrics are meant to be read continuously, so hold off the device's normal
-    // screen timeout — but only while the panel is actually up. Closing it hands
-    // the screen back, and the system starts its own timeout from that moment
-    // rather than from whenever the panel was opened.
+    // screen timeout — but only while the panel is up and the music is playing.
+    // A paused panel is a page with nobody reading it, and a lit screen is the
+    // largest single cost the app has; closing the panel hands the screen back,
+    // and the system starts its own timeout from that moment rather than from
+    // whenever the panel was opened.
     //
-    // Keyed to [lyricsOpen] rather than written from a SideEffect on every
-    // recomposition: this is a piece of state on the window, not a per-frame
-    // value, and the panel now outlives a track change (see above), so there is
-    // no longer a whole-player recomposition standing behind it as a backstop.
-    KeepScreenOn(enabled = lyricsOpen)
+    // Keyed to [lyricsOpen] and the play state rather than written from a
+    // SideEffect on every recomposition: this is a piece of state on the
+    // window, not a per-frame value, and the panel now outlives a track change
+    // (see above), so there is no longer a whole-player recomposition standing
+    // behind it as a backstop.
+    KeepScreenOn(enabled = lyricsOpen && isPlaying)
 
     // Back out of full screen to the player, as its corner button does, rather
     // than past it to the mini player: with the phone lying flat no sensor

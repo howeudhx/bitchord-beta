@@ -82,6 +82,16 @@ object MusicVideoEngine {
     private const val IGNORE_DRIFT_MS = 25L
     private const val SYNC_EVERY_MS = 250L
 
+    /**
+     * The wait after a tick that found nothing to correct.
+     *
+     * The clip and the audio share a clock that drifts by milliseconds over a
+     * minute, so a picture holding its place does not need a check four times a
+     * second; the first tick that finds a drift drops straight back to
+     * [SYNC_EVERY_MS] to correct it.
+     */
+    private const val SYNC_SETTLED_MS = 1_000L
+
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
 
@@ -189,7 +199,9 @@ object MusicVideoEngine {
             _playing.value = isPlaying
             sync()
         }
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            sync()
+        }
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -479,17 +491,23 @@ object MusicVideoEngine {
         if (syncJob?.isActive == true) return
         syncJob = scope.launch {
             while (isActive) {
-                sync()
-                delay(SYNC_EVERY_MS)
+                // Settled is the normal case once the picture is holding its
+                // place: 250ms is what a seek needs, not what a steady picture
+                // needs, and this runs for as long as a video is on screen.
+                delay(if (sync()) SYNC_SETTLED_MS else SYNC_EVERY_MS)
             }
         }
     }
 
-    /** Holds the picture to the audio: same play state, same rate, the same moment. */
-    private fun sync() {
-        val audio = controller ?: return
-        val exo = player ?: return
-        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
+    /**
+     * Holds the picture to the audio: same play state, same rate, the same
+     * moment. Returns true when the two already agreed and nothing was
+     * corrected, which is what lets the poll above slow down.
+     */
+    private fun sync(): Boolean {
+        val audio = controller ?: return true
+        val exo = player ?: return true
+        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return true
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()
@@ -497,19 +515,23 @@ object MusicVideoEngine {
             exo.playWhenReady = false
             setSpeed(exo, speed)
             // Paused: the exact frame, so a scrub shows where it lands.
-            if (abs(exo.currentPosition - audioPos) > 40L && now - lastSeekAt > 120L) seek(exo, audioPos)
-            return
+            if (abs(exo.currentPosition - audioPos) > 40L && now - lastSeekAt > 120L) {
+                seek(exo, audioPos)
+                return false
+            }
+            return true
         }
         exo.playWhenReady = true
-        if (exo.playbackState == Player.STATE_BUFFERING) return
+        if (exo.playbackState == Player.STATE_BUFFERING) return false
         val drift = exo.currentPosition - audioPos
         if (abs(drift) > SEEK_DRIFT_MS) {
             if (now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
-            return
+            return false
         }
         // Catch up (or wait) over about a second, rather than jumping.
         val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1000f).coerceIn(-0.1f, 0.1f) else 0f
         setSpeed(exo, speed * (1f + nudge))
+        return nudge == 0f
     }
 
     private fun seek(exo: ExoPlayer, positionMs: Long) {
