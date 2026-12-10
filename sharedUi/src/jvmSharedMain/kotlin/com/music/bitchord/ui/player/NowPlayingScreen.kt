@@ -1682,25 +1682,66 @@ fun NowPlayingScreen(
     // read here, [collapseDone] recomposed this whole screen on the first frame
     // of every close — a sleeve already moving, and the heaviest pass this
     // player has, landing on its second frame.
-    val panelFade = remember {
+    // Which panel is the one on screen: the sleeve has finished collapsing, and
+    // that panel is the one asked for. Each panel has a fade of its own, and
+    // these are the two targets.
+    //
+    // One shared fade was one answer ("the sleeve is out of the way") standing
+    // for two questions, and on the move where the two disagree it left the
+    // lyric sheet up underneath the queue: [toggleQueue] parks the sleeve
+    // collapsed and keeps it there, so the shared fade never fell back to 0
+    // while the queue — asking that same question — arrived at full opacity
+    // over words still at theirs. The other direction looked right by accident,
+    // because the queue cuts with [lyricsOpen] and the lyrics did not.
+    //
+    // Two fades also let the switch read as one move: the words go on their
+    // short curve while the queue comes up on its longer one, instead of a
+    // frame where both are whole.
+    val lyricsWanted by remember { derivedStateOf { lyricsOpen && collapseDone } }
+    // Whether the queue is the panel on screen — also what gates drawing its
+    // list at all, and so what a finger dragging it in has to answer yes to.
+    val queuePanelVisible by remember {
+        derivedStateOf {
+            !lyricsOpen && (queueDragging || (queueOpen && queueShowing && collapseDone))
+        }
+    }
+    val lyricsFade = remember {
         // Already up for a player opened onto a panel, as the animated value
         // this replaces started at its first target.
-        Animatable(if (Snapshot.withoutReadObservation { collapseDone }) 1f else 0f)
+        Animatable(if (Snapshot.withoutReadObservation { lyricsWanted }) 1f else 0f)
+    }
+    val queueFade = remember {
+        Animatable(if (Snapshot.withoutReadObservation { queuePanelVisible }) 1f else 0f)
     }
     // Read once here: [LYRICS_ARRIVE] resolved in this composition's density.
     val lyricsArrivalPx = with(density) { LYRICS_ARRIVE.toPx() }
+    // Up on the longer curve, down on the shorter: the way out is the sleeve
+    // already growing underneath, and the panel still answers to a finger while
+    // it is there, so it is gone before a tap would land on it.
+    val panelFadeIn = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
+    val panelFadeOut = tween<Float>(durationMillis = 150, easing = LinearOutSlowInEasing)
     LaunchedEffect(Unit) {
-        snapshotFlow { collapseDone }.collectLatest { settled ->
-            panelFade.animateTo(
-                if (settled) 1f else 0f,
-                // The way out is the shorter of the two: the sleeve is already
-                // growing underneath it, and the panel still answers to a finger
-                // while it is there, so it is gone before a tap would land on it.
-                if (settled) {
-                    tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                } else {
-                    tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-                },
+        // The sleeve's own arrival, held only to tell "rising with it" from
+        // "it was already out of the way".
+        var sleeveWasOut = collapseDone
+        snapshotFlow { lyricsOpen to collapseDone }.collectLatest { (open, settled) ->
+            when {
+                !(open && settled) -> lyricsFade.animateTo(0f, panelFadeOut)
+                // The sleeve has only now finished: the words rise with it.
+                !sleeveWasOut -> lyricsFade.animateTo(1f, panelFadeIn)
+                // Already out of the way — the queue was the panel and this is
+                // the switch back. The queue cuts at that instant, so the words
+                // are simply there rather than fading up out of empty backdrop.
+                else -> lyricsFade.snapTo(1f)
+            }
+            sleeveWasOut = settled
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { queuePanelVisible }.collectLatest { visible ->
+            queueFade.animateTo(
+                if (visible) 1f else 0f,
+                if (visible) panelFadeIn else panelFadeOut,
             )
         }
     }
@@ -4525,7 +4566,7 @@ fun NowPlayingScreen(
                         // in a single frame while the sleeve had not moved yet, and
                         // that cut is the other half of the landing.
                         val lyricsPanelMounted by remember {
-                            derivedStateOf { (lyricsOpen && collapseDone) || panelFade.value > 0f }
+                            derivedStateOf { lyricsWanted || lyricsFade.value > 0f }
                         }
                         if (lyricsPanelMounted || playerPrewarmStage >= 2) {
                                 LyricsTranslationMotion(
@@ -4551,8 +4592,8 @@ fun NowPlayingScreen(
                                         // the way out, so the handover from the stopping
                                         // sleeve is still moving — see [LYRICS_ARRIVE].
                                         .graphicsLayer {
-                                            alpha = panelFade.value
-                                            translationY = (1f - panelFade.value) * lyricsArrivalPx
+                                            alpha = lyricsFade.value
+                                            translationY = (1f - lyricsFade.value) * lyricsArrivalPx
                                         }
                                         // Above the mesh, so the share bar frosts the words
                                         // under it and not just the backdrop.
@@ -4658,8 +4699,6 @@ fun NowPlayingScreen(
                         val queueContentHeight = (queueHostHeight - ART_BOX_TOP_PAD - 18.dp)
                             .coerceAtLeast(0.dp)
                         val queueDeckInset = (queueContentHeight - maxHeight).coerceAtLeast(0.dp)
-                        val queuePanelVisible = !lyricsOpen &&
-                            (queueDragging || (queueOpen && queueShowing && collapseDone))
                         if (queuePanelVisible || playerPrewarmStage >= 3 || queuePaneMounted) {
                             // Retain the list's state even if it was opened before prewarm.
                             SideEffect { queuePaneMounted = true }
@@ -4687,7 +4726,7 @@ fun NowPlayingScreen(
                                         } else if (queueDragging) {
                                             ((queueSlide.floatValue - 0.45f) / 0.55f).coerceIn(0f, 1f)
                                         } else {
-                                            panelFade.value
+                                            queueFade.value
                                         }
                                         translationY = if (queuePanelVisible) {
                                             (1f - queueSlide.floatValue) * 26.dp.toPx()
