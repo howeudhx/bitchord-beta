@@ -31,21 +31,38 @@ private const val SLOW_FRAME_LIMIT = 2
 private const val RECOVERY_HOLD_MS = 8_000L
 
 /**
+ * Whether the frame-time watch may lower the app's level at all.
+ *
+ * Off, because no surface reads [DetailLevel.Reduced]: the player host, the mesh
+ * backdrop and the shelf all compare the level to [DetailLevel.Minimal] and
+ * ignore everything else. With no reader the watch buys nothing, and it costs:
+ * a verdict lowers the level on a slow stretch and raises it again
+ * [RECOVERY_HOLD_MS] later, and on a phone that is merely warm (clocks capped,
+ * frames running long) it keeps firing and keeps lifting, so the answer swings
+ * while the screen is already struggling. The listener it registers also runs
+ * once per drawn frame for nothing.
+ *
+ * Turn it on together with the first surface that actually drops detail at
+ * [DetailLevel.Reduced].
+ */
+private const val WATCH_SLOW_FRAMES = false
+
+/**
  * The app's drawing level, decided once for the whole app:
  *
  * - [DetailLevel.Minimal] while Low Performance is on — the switch means exactly
  *   that, and no surface gets to argue with it;
- * - [DetailLevel.Reduced] while the system's battery saver is on, and for five
- *   seconds after the last time frames were seen going over budget. Measured on
- *   the window's own frame metrics rather than a Choreographer loop, so nothing
- *   is posted while the screen is still and the watch costs nothing at rest;
+ * - [DetailLevel.Reduced] while the system's battery saver is on;
  * - [DetailLevel.Full] otherwise.
+ *
+ * A frame-time watch used to lower this too; it is gated off, see
+ * [WATCH_SLOW_FRAMES].
  */
 @Composable
 fun rememberDetailLevel(lowPerformance: Boolean): DetailLevel {
     if (lowPerformance) return DetailLevel.Minimal
     if (rememberBatterySaver()) return DetailLevel.Reduced
-    if (rememberSlowFrames()) return DetailLevel.Reduced
+    if (WATCH_SLOW_FRAMES && rememberSlowFrames()) return DetailLevel.Reduced
     return DetailLevel.Full
 }
 
@@ -76,9 +93,10 @@ private fun rememberBatterySaver(): Boolean {
 }
 
 /**
- * Whether frames have recently taken longer than [SLOW_FRAME_NANOS], three times
- * over. Reported by the window, frame by frame, only while something is being
- * drawn — an idle app posts nothing and is told nothing.
+ * Whether frames have recently taken longer than [SLOW_FRAME_NANOS] twice over.
+ * Reported by the window, frame by frame, only while something is being drawn —
+ * an idle app posts nothing and is told nothing. Unused while
+ * [WATCH_SLOW_FRAMES] is off.
  */
 @Composable
 private fun rememberSlowFrames(): Boolean {

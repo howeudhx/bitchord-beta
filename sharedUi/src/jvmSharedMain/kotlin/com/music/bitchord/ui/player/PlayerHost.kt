@@ -527,8 +527,8 @@ fun CanvasArtworkPlayer(
     organicReveal: CanvasOrganicReveal? = null,
 ) {
     val scrolling = LocalArtworkScrolling.current
-    // Low Performance, or frames that have gone over: no clip decodes at all, in a
-    // list or in the player. The still stands in for it, so nothing blinks.
+    // Low Performance: no clip decodes at all, in a list or in the player. The
+    // still stands in for it, so nothing blinks.
     val lowDetail = LocalDetailLevel.current == DetailLevel.Minimal
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(

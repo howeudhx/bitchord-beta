@@ -459,8 +459,8 @@ class MainActivity : AppCompatActivity() {
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val lowPerformance by AppSettings.lowPerformance.collectAsStateWithLifecycle()
             // One answer for the whole app, decided here: the Low Performance
-            // switch, the system's battery saver, or frames that have just gone
-            // over budget. See [com.music.bitchord.ui.perf.rememberDetailLevel].
+            // switch or the system's battery saver. See
+            // [com.music.bitchord.ui.perf.rememberDetailLevel].
             val detailLevel = rememberDetailLevel(lowPerformance)
             // A saving or warming phone decodes canvas clips at 30 fps, not the
             // source's rate; see [com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure].

@@ -2,16 +2,16 @@ package com.music.bitchord.ui.perf
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
  * How much detail a surface may spend on its drawing right now.
  *
- * The app decides it once, at the root, from the Low Performance switch, the
- * system's battery saver and a frame-time watch. Surfaces read it and give up
- * the expensive half of what they draw; they never decide for themselves, so one
- * switch moves the whole app.
+ * The app decides it once, at the root, from the Low Performance switch and the
+ * system's battery saver. Surfaces read it and give up the expensive half of what
+ * they draw; they never decide for themselves, so one switch moves the whole app.
  */
 enum class DetailLevel {
     /** Everything: clips, backdrops, motion. */
@@ -24,8 +24,18 @@ enum class DetailLevel {
     Minimal,
 }
 
-/** The app's answer, provided once near the root. */
-val LocalDetailLevel = staticCompositionLocalOf { DetailLevel.Full }
+/**
+ * The app's answer, provided once near the root.
+ *
+ * A regular [compositionLocalOf], not a static one. A static local invalidates
+ * every composable under its provider when the value changes, and the provider
+ * here wraps the whole app, so one change is a full-app recomposition. The answer
+ * does change on a phone that is already under load — battery saver switched on —
+ * and recomposing everything on exactly those frames is a hitch of its own. As a
+ * regular local only the surfaces that read it recompose: the player host, the
+ * mesh backdrop and the shelf.
+ */
+val LocalDetailLevel = compositionLocalOf { DetailLevel.Full }
 
 /**
  * Whether the list this is read in is moving. Provided by
