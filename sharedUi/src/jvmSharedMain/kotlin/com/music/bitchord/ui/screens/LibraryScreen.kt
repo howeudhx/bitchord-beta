@@ -127,6 +127,7 @@ fun LibraryScreen(
         state = pullState,
         modifier = modifier,
     ) {
+        PausedWhileScrolling(listState) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -227,6 +228,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
     }
 }

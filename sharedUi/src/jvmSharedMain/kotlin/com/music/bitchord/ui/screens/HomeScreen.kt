@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -896,6 +897,22 @@ internal fun NewShelfCard(
 }
 
 /**
+ * Whether the feed this card sits in is being scrolled, as [LocalArtworkScrolling]
+ * answers it. The service cards keep a blurred mesh drifting for as long as they
+ * are composed; left running through a scroll, every one of them re-blurs a
+ * layer on frames the list needs for itself, and everything glass over the page
+ * re-records with it. Held where it is for the gesture, picked up after: the
+ * mesh keeps its phase, so nothing jumps. Read through a derived state, so the
+ * card recomposes when a scroll starts and ends, not while it runs.
+ */
+@Composable
+private fun rememberFeedScrolling(): Boolean {
+    val scrolling = LocalArtworkScrolling.current
+    val moving by remember(scrolling) { derivedStateOf { scrolling() } }
+    return moving
+}
+
+/**
  * A device-folder card: mesh gradient in the folder's colours with its glyph
  * on top. One composable for local music, WebDAV and SMB rather than three
  * copies of the same box.
@@ -915,6 +932,7 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             trackKey = trackKey,
             continuous = true,
             blurRadius = 24.dp,
+            paused = rememberFeedScrolling(),
         )
         Icon(
             imageVector = icon,
@@ -957,6 +975,7 @@ internal fun ShelfCard(
                         trackKey = "local:downloads",
                         continuous = true,
                         blurRadius = 24.dp,
+                        paused = rememberFeedScrolling(),
                     )
                     Icon(
                         imageVector = BitChordIcons.Download,

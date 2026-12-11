@@ -1495,19 +1495,16 @@ fun NowPlayingScreen(
         onBack = exitFullscreen,
     )
 
-    // Back out of the lyrics panel to the player, and only from the player
-    // itself out to the mini player.
+    // Lyrics and the queue are pages of the player, not levels above it: back,
+    // or the back swipe, from either leaves the player in one step and lands on
+    // the page underneath — an album, an artist, a list. No handler is
+    // registered for them, so back falls through to the sheet's own, which
+    // closes the whole player.
     //
-    // See [PlayerBackHandler] for why this needs more than a BackHandler.
-    // Controls being visible must not insert an extra navigation level. Back
-    // always leaves lyrics in one step, whether it starts over the lyrics list
-    // or over the half-player at the bottom.
-    PlayerBackHandler(enabled = lyricsOpen, onBack = closeLyrics)
-
-    // Back out of the queue to the player.
-    PlayerBackHandler(enabled = queueOpen) {
-        if (queueSelection.active) queueSelection.clear() else queueOpen = false
-    }
+    // What is drawn *over* those pages still closes first, one layer at a
+    // time: full screen above, the dialogs and sheets below, the lyric offset
+    // / share / pick, and a queue selection that is still being made.
+    PlayerBackHandler(enabled = queueOpen && queueSelection.active) { queueSelection.clear() }
 
     // Registered ahead of the pipeline dialog's own handler below: the
     // pipeline is now only ever opened from the row at the bottom of this
@@ -1528,10 +1525,10 @@ fun NowPlayingScreen(
 
     PlayerBackHandler(enabled = lyricsOffsetOpen, onBack = onDismissLyricsOffset)
 
-    // Both of these sit ahead of [lyricsOpen]'s own handler — see the note on
-    // the queue above — because both are drawn *over* the panel rather than
-    // instead of it: back should take away whichever of them is up and leave the
-    // lyrics underneath exactly where the reader left them.
+    // Both of these are drawn *over* the panel rather than instead of it: back
+    // should take away whichever of them is up and leave the lyrics underneath
+    // exactly where the reader left them, not close the player they are a page
+    // of.
     PlayerBackHandler(enabled = lyricsShare != null) { lyricsShare = null }
 
     // Backing out of a pick drops the pick, not the panel: somebody who changed

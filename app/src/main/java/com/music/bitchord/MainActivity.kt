@@ -5047,8 +5047,9 @@ private fun BitChordApp(
             ) {
                 // With M3's own back off, the dialog's dispatcher ends here.
                 // Composed ahead of the player, so the player's own handlers —
-                // the lyrics and the queue putting themselves away first — are
-                // newer and are asked before this one.
+                // full screen, its dialogs and sheets, a queue selection — are
+                // newer and are asked before this one. Lyrics and the queue
+                // register none: back from either closes the whole player.
                 BackHandler(enabled = !reducePlayerMotion) { playerSheetMotion.close() }
                 // Keeps a sheet still "settling" after a lyrics or queue
                 // scroll from taking the next touch meant for that list.
