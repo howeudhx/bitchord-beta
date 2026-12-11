@@ -332,6 +332,7 @@ import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.player.MixViewRequest
 import com.music.bitchord.ui.player.MusicVideoEngine
+import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.PlayerSheetMotion
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -5042,15 +5043,24 @@ private fun BitChordApp(
                 // the handler below. Left to M3, a back press is the one close
                 // that never asks `confirmValueChange`: the sheet hides itself
                 // straight away on its own curve, then the window leaves on its
-                // exit animation with the artwork still drawn in it.
-                properties = ModalBottomSheetProperties(shouldDismissOnBackPress = reducePlayerMotion),
+                // exit animation with the artwork still drawn in it. Off in
+                // both modes: the handler below answers either way, so there is
+                // one close and not two racing ones.
+                properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
             ) {
                 // With M3's own back off, the dialog's dispatcher ends here.
+                // Claimed through [PlayerBackHandler], not a plain BackHandler:
+                // from API 33 the sheet registers its own callback on the
+                // window at the dialog dispatcher's priority, so a back swipe
+                // could be read as the sheet's own move before it reached the
+                // app. At overlay priority the gesture is the app's, and back
+                // has one answer: this close.
+                //
                 // Composed ahead of the player, so the player's own handlers —
                 // full screen, its dialogs and sheets, a queue selection — are
                 // newer and are asked before this one. Lyrics and the queue
                 // register none: back from either closes the whole player.
-                BackHandler(enabled = !reducePlayerMotion) { playerSheetMotion.close() }
+                PlayerBackHandler(enabled = true) { dismissPlayer() }
                 // Keeps a sheet still "settling" after a lyrics or queue
                 // scroll from taking the next touch meant for that list.
                 // See [PlayerSheetMotion.attachWindow].
