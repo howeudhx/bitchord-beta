@@ -100,6 +100,39 @@ class UpdateFeedTest {
     }
 
     @Test
+    fun theLiveDocumentWithItsChannelListIsReadWhole() {
+        // The shape the live file is written in: the channel list is a key of
+        // its own, and notes can be written as one line per change.
+        val live = """
+            {
+              "enabled": true,
+              "version": "1.7",
+              "channel": "",
+              "_channelOptions": ["Update", "Stable", "Beta", "Nightly"],
+              "isNightly": false,
+              "forceUpdate": false,
+              "downloadUrl": "https://github.com/howeudhx/bitchord-beta/releases/download/v1.7/app.apk",
+              "title": "1.7",
+              "notes": ["Faster glass", "Update check on every entry"]
+            }
+        """.trimIndent()
+        val parsed = UpdateFeed.document(live)
+        assertNotNull(parsed)
+        assertEquals(listOf("Update", "Stable", "Beta", "Nightly"), parsed!!.channelOptions)
+        // No channel named, so the first one it declared is the one it is on.
+        assertEquals("Update", parsed.release?.channel)
+        assertEquals(ReleaseChannel.STABLE, parsed.release?.releaseChannel)
+        assertEquals(listOf("Faster glass", "Update check on every entry"), parsed.release?.noteLines)
+    }
+
+    @Test
+    fun aChannelListThatIsNotAListIsIgnored() {
+        val odd = document.replace("\"title\": \"Test\",", "\"title\": \"Test\", \"_channelOptions\": {\"a\": 1},")
+        assertEquals("Stable", UpdateFeed.document(odd)?.release?.channel)
+        assertEquals(emptyList<String>(), UpdateFeed.document(odd)?.channelOptions)
+    }
+
+    @Test
     fun aReleaseWithoutADownloadLinkIsNotOffered() {
         val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
         assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))

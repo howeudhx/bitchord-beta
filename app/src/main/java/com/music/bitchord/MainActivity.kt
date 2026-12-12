@@ -291,11 +291,12 @@ import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScr
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.GLASS_LOD_FADE_MS
 import com.music.bitchord.ui.components.GLASS_LOD_IDLE_MS
 import com.music.bitchord.ui.components.GLASS_REVEAL_MS
 import com.music.bitchord.ui.components.GlassCoverage
 import com.music.bitchord.ui.components.GlassTouch
-import com.music.bitchord.ui.components.LocalGlassLod
+import com.music.bitchord.ui.components.LocalGlassEffect
 import com.music.bitchord.ui.components.LocalGlassReveal
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -544,11 +545,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 // The glass keeps its look over the player; it gives up only
                 // what it costs. Two seconds without a finger on the screen and
-                // the backdrop capture, the blur and the lens stop while the
-                // tint, the rim and the shadow stay — the surface still reads as
-                // glass. A touch puts the effect back, because a drag is exactly
-                // where the blur is looked at.
+                // the blur, the lens and the colour pass stop while the tint,
+                // the rim and the shadow stay — and the drop is a fade, not a
+                // swap: only the effect goes, never the surface. A touch puts
+                // the effect back, because a drag is exactly where the blur is
+                // looked at.
                 val glassLod = remember { mutableStateOf(false) }
+                val glassEffect = remember { Animatable(0f) }
+                LaunchedEffect(glassLod.value) {
+                    glassEffect.animateTo(
+                        targetValue = if (glassLod.value) 1f else 0f,
+                        animationSpec = tween(GLASS_LOD_FADE_MS),
+                    )
+                }
                 LaunchedEffect(glassOn, glassCovered) {
                     glassLod.value = false
                     if (!glassOn || !glassCovered) return@LaunchedEffect
@@ -562,7 +571,7 @@ class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides glassOn,
-                    LocalGlassLod provides glassLod.value,
+                    LocalGlassEffect provides { glassEffect.value },
                     LocalGlassReveal provides { glassReveal.value },
                     LocalAppBackdrop provides appBackdrop,
                     com.music.bitchord.ui.perf.LocalDetailLevel provides detailLevel,

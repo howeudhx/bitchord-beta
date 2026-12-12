@@ -65,16 +65,25 @@ val LocalGlassReveal = staticCompositionLocalOf<() -> Float> { { 1f } }
 const val GLASS_REVEAL_MS = 450
 
 /**
- * True while the glass keeps its look but gives up the effect it costs.
+ * How far the glass has dropped its effect, 0 to 1: 0 is the full glass, 1 is
+ * the surface with no effect chain at all.
  *
- * The surface still draws its tint, its rim and its shadow, so it reads as the
- * same glass; what it does not do is capture the page underneath and blur it.
+ * Only the effect fades. The tint, the rim, the edge, the shadow and the
+ * exported backdrop are drawn at full strength the whole way down, so a
+ * surface caught mid-fade is still the same glass, and nothing in the UI —
+ * the tab bar's travelling pill above all — blinks out of it.
+ *
+ * Read in the draw phase, inside the effect block, so a fade costs frames of
+ * drawing rather than frames of recomposition on every glass surface at once.
  * Decided by the app, never by the surface — see [GlassTouch].
  */
-val LocalGlassLod = staticCompositionLocalOf { false }
+val LocalGlassEffect = staticCompositionLocalOf<() -> Float> { { 0f } }
 
 /** How long the player sits untouched before the glass drops its effect. */
 const val GLASS_LOD_IDLE_MS = 2_000L
+
+/** How long the glass takes to drop its effect, and to pick it back up. */
+const val GLASS_LOD_FADE_MS = 280
 
 /** The touches that bring the glass back to full while the player is up. */
 object GlassTouch {
@@ -297,35 +306,30 @@ fun Modifier.liquidGlass(
     }
     val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
     val reveal = LocalGlassReveal.current
+    val effect = LocalGlassEffect.current
     val shown = Modifier.graphicsLayer { alpha = reveal() }
-
-    // The LOD keeps the glass and drops its cost: the same tint, rim and edge
-    // over the page, with no capture of the page and no blur of it.
-    if (LocalGlassLod.current) {
-        return clip(shape)
-            .background(surfaceTintColor, shape)
-            .then(
-                HighlightElement(
-                    shapeProvider = ShapeProvider { shape },
-                    highlight = { Highlight.Default },
-                ),
-            )
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
-    }
 
     return shown.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            colorControls(saturation = 1f + 0.5f * VIBRANCY)
-            blur(blurPx)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                lens(
-                    refractionHeight = lensHeightPx,
-                    refractionAmount = lensAmountPx,
-                    depthEffect = !glassPerformance,
-                    chromaticAberration = !glassPerformance,
-                )
+            // Only the effect fades: the page sample, the blur and the lens
+            // shrink together and at the end leave no effect chain at all. The
+            // tint, the rim, the shadow and the export below are untouched, so
+            // the surface never changes shape, never loses its edge and never
+            // takes the pill above it with it.
+            val strength = 1f - effect().coerceIn(0f, 1f)
+            if (strength > 0f) {
+                colorControls(saturation = 1f + 0.5f * VIBRANCY * strength)
+                blur((blurPx * strength).coerceAtLeast(0.5f))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lens(
+                        refractionHeight = lensHeightPx * strength,
+                        refractionAmount = lensAmountPx * strength,
+                        depthEffect = !glassPerformance,
+                        chromaticAberration = !glassPerformance,
+                    )
+                }
             }
         },
         highlight = { Highlight.Default },

@@ -97,12 +97,14 @@ internal fun UpdateGate() {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     // Entering the app asks the document again, whatever the ten-minute
-    // throttle says: an update published between two uses should not wait.
+    // throttle says: a rollout published between two uses should not wait.
+    // Both of these fire on one launch; the entry floor inside refresh folds
+    // them into one request.
     LaunchedEffect(Unit) { UpdateCenter.refresh(context, onOpen = true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // Coming back from the installer is the one moment the truth about an
-        // install is knowable; the check is throttled inside, and a return to
-        // the app above the ten-minute mark is a fresh look.
+        // install is knowable, so a return to the app always reads the live
+        // document.
         UpdateCenter.onForeground(context)
         UpdateCenter.refresh(context, onOpen = true)
     }
