@@ -58,6 +58,22 @@ class CertificateTestIdTest {
     }
 
     @Test
+    fun `the ui test id resolves to a working entry`() {
+        val entry = CertificateStore.resolve(entries, CertificateStore.TEST_UI_ID)
+        assertEquals(CertificateStore.TEST_UI_ID, entry?.id)
+        assertEquals(false, entry?.expired)
+    }
+
+    @Test
+    fun `the ui test id is read as typed, spaces and case or not`() {
+        for (typed in listOf("Kawnew ui test", "kawnew:ui-test", " KAWNEW:UItest ")) {
+            val entry = CertificateStore.resolve(entries, typed)
+            assertEquals(typed, CertificateStore.TEST_UI_ID, entry?.id)
+            assertEquals(typed, false, entry?.expired)
+        }
+    }
+
+    @Test
     fun `the ladder's first step comes before the rest`() {
         assertTrue(CertificateStore.FIRST_STEP_MS < CertificateStore.AUTO_STEP_MS)
         assertTrue(CertificateStore.FIRST_STEP_MS > 0L)

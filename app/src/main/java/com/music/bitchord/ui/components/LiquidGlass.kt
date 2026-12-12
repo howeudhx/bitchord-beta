@@ -22,11 +22,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -45,39 +43,6 @@ val LocalLiquidGlassEnabled = staticCompositionLocalOf { false }
 
 /** The backdrop content (app UI) that a liquid glass surface samples from. */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdrop provided") }
-
-/**
- * How far the glass has come back in, 0..1.
- *
- * The full player covers the page and every glass surface drops to its flat
- * fill there. Closing it does not flip the glass on: the reveal climbs from
- * zero, and the whole surface — the blurred backdrop, the tint, the rim and the
- * shadow — is composited through it, so the glass arrives out of nothing
- * instead of appearing.
- *
- * Read in the draw phase, not in composition: a reader calls the lambda inside
- * a layer or draw block, so a fade costs frames of drawing rather than frames
- * of recomposition on every glass surface at once.
- */
-val LocalGlassReveal = staticCompositionLocalOf<() -> Float> { { 1f } }
-
-/** How long the glass takes to come back once the player closes. */
-const val GLASS_REVEAL_MS = 450
-
-/**
- * True while the full player covers the page.
- */
-val LocalGlassCovered = staticCompositionLocalOf { false }
-
-/**
- * What the glass cannot see through: true while the full player is open.
- *
- * Written where the player's visibility is known and read where the glass
- * locals are provided — the two are in different composables.
- */
-object GlassCoverage {
-    val covered = MutableStateFlow(false)
-}
 
 /**
  * Where a [liquidGlass] surface composed under it also records the glass it
@@ -270,10 +235,8 @@ fun Modifier.liquidGlass(
         Color(0xFF121212)
     }
     val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
-    val reveal = LocalGlassReveal.current
-    val shown = Modifier.graphicsLayer { alpha = reveal() }
 
-    return shown.drawBackdrop(
+    return Modifier.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {

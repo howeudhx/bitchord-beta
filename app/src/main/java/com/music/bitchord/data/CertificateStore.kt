@@ -140,6 +140,15 @@ object CertificateStore {
     const val TEST_EXPIRED_ID = "KAWNEW:EXP"
 
     /**
+     * An ID that stands for a working certificate with no issuer behind it, so
+     * the screens and the player can be exercised on a build without waiting
+     * for anyone to add an entry to the list. It is answered by the app itself,
+     * before the list is asked for, and it is read whatever case and spacing it
+     * is typed in — "Kawnew ui test" and "KAWNEW:UI-TEST" are the same ID.
+     */
+    const val TEST_UI_ID = "KAWNEW:UI-TEST"
+
+    /**
      * How the free entry is recognised in the issuer's list. The ID itself is
      * not in the app: a free install runs on the `KAWNEWFREE:` entry of the
      * document read from [URL], so the issuer renews or replaces the free
@@ -534,6 +543,28 @@ object CertificateStore {
             scheduleExpiry(context, fresh)
             return@withContext RedeemResult.EXPIRED_ACCEPTED
         }
+        // The UI test ID is answered here too, and it does not need the list at
+        // all: it is a certificate the app issues to itself for the length of a
+        // test, so a phone with no network and no entry can still be walked
+        // through every screen that a valid certificate opens.
+        if (idKey(id) == idKey(TEST_UI_ID)) {
+            val now = System.currentTimeMillis()
+            val fresh = Certificate(
+                id = TEST_UI_ID,
+                expired = false,
+                checkedAt = now,
+                live = true,
+            )
+            save(context, fresh)
+            _certificate.value = fresh
+            _hasCertificateId.value = true
+            _ownId.value = TEST_UI_ID
+            _rejected.value = false
+            _denial.value = null
+            applyOptimizationState(context, fresh)
+            scheduleExpiry(context, fresh)
+            return@withContext RedeemResult.ACCEPTED
+        }
         _checking.value = true
         try {
             val body = fetch() ?: return@withContext RedeemResult.UNREACHABLE
@@ -649,6 +680,14 @@ object CertificateStore {
     /** Trimmed, without quotes or inner whitespace — what a paste usually carries. */
     private fun normalize(raw: String): String =
         raw.trim().trim('"', '\'').replace(Regex("\\s+"), "")
+
+    /**
+     * An ID reduced to what carries meaning in it: letters and digits, upper
+     * case. "Kawnew ui test", "KAWNEW-UI-TEST" and "KAWNEW:UI-TEST" are one ID,
+     * and a colon a phone inserted on its own does not turn a good one away.
+     */
+    private fun idKey(id: String): String =
+        id.filter { it.isLetterOrDigit() }.uppercase()
 
     private fun fetch(): String? {
         val request = Request.Builder()
@@ -823,6 +862,10 @@ object CertificateStore {
         // The test ID is expired by definition, whether or not the list knows
         // it: a read must not talk the app back out of the state it is in.
         savedId.equals(TEST_EXPIRED_ID, ignoreCase = true) -> Entry(TEST_EXPIRED_ID, expired = true)
+        // The UI test ID is the app's own working certificate: it resolves the
+        // same with a list, without a list, and with the list out of reach, so a
+        // read never talks the app out of it. Case and spacing do not count.
+        idKey(savedId) == idKey(TEST_UI_ID) -> Entry(TEST_UI_ID, expired = false)
         else -> entries.firstOrNull { it.id.equals(savedId, ignoreCase = true) }
     }
 
