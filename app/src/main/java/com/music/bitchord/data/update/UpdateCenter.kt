@@ -310,8 +310,11 @@ object UpdateCenter {
 
     private fun loadDocument(): UpdateDocument? {
         val request = Request.Builder()
+            // Live, not remembered: a fresh query key every time and every
+            // cache header that says so, so neither this app's HTTP cache nor
+            // the CDN in front of the file can answer with yesterday's rollout.
             .url("${UpdateFeed.URL}?t=${System.currentTimeMillis()}")
-            .header("Cache-Control", "no-cache")
+            .header("Cache-Control", "no-cache, no-store, max-age=0")
             .header("Pragma", "no-cache")
             .build()
         Http.transportClient.newCall(request).execute().use { response ->

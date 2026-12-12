@@ -2212,7 +2212,14 @@ internal fun LyricsPanel(
             // panel moves a run-up ahead of the singing (SCROLL_LEAD_*, at most
             // 500 ms), so this leads the vocal by no more than that and only
             // while the line before it is silent.
-            val announced = index !in finishedRows &&
+            // The line the panel has moved on from shrinks with the move, not
+            // after the silence that follows it: on a source that stamps only
+            // line starts there is no end to wait for, so the scroll leaving
+            // the line is the end. A line with its own end (word timings or a
+            // provider's stamp) also stops being announced the moment that end
+            // passes — see finishedRows.
+            val leftBehind = focusLine >= 0 && index < focusLine
+            val announced = !leftBehind && index !in finishedRows &&
                 (isActive || (isSynced && !browsing && !line.isGap && index == leadLine))
             // Symmetric either side of the playing line, and shallow: the two
             // rows around it stay readable so you can follow back over what was
