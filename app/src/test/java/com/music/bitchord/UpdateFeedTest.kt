@@ -139,6 +139,23 @@ class UpdateFeedTest {
     }
 
     @Test
+    fun aBlankLinkIsStillOfferedFromTheAppsOwnReleaseFiles() {
+        val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
+        // The rule for `decide` stands: a file with no link is not installable.
+        assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))
+        // `offered` is what the app uses: the version it named is looked up in
+        // the app's own releases, so a document written without a link shows the
+        // update instead of nothing.
+        assertEquals(
+            "https://github.com/howeudhx/bitchord-beta/releases/download/v1.7/Loerka-Music-1.7-arm64-v8a.apk",
+            UpdateFeed.offered(UpdateFeed.document(noLink), "1.5.5")?.downloadUrl,
+        )
+        // Nothing is offered to a build that is already ahead of the document.
+        assertNull(UpdateFeed.offered(UpdateFeed.document(noLink), "1.8"))
+        assertNull(UpdateFeed.offered(UpdateFeed.document(noLink.replace("\"enabled\": true", "\"enabled\": false")), "1.5.5"))
+    }
+
+    @Test
     fun anUnreadableDocumentIsNoUpdate() {
         assertNull(UpdateFeed.document("not json at all"))
         assertNull(UpdateFeed.document(""))

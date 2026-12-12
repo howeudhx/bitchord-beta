@@ -65,41 +65,6 @@ val LocalGlassReveal = staticCompositionLocalOf<() -> Float> { { 1f } }
 const val GLASS_REVEAL_MS = 450
 
 /**
- * How far the glass has dropped its effect, 0 to 1: 0 is the full glass, 1 is
- * the surface with no effect chain at all.
- *
- * Only the effect fades. The tint, the rim, the edge, the shadow and the
- * exported backdrop are drawn at full strength the whole way down, so a
- * surface caught mid-fade is still the same glass, and nothing in the UI —
- * the tab bar's travelling pill above all — blinks out of it.
- *
- * Read in the draw phase, inside the effect block, so a fade costs frames of
- * drawing rather than frames of recomposition on every glass surface at once.
- * Decided by the app, never by the surface — see [GlassTouch].
- */
-val LocalGlassEffect = staticCompositionLocalOf<() -> Float> { { 0f } }
-
-/** How long the player sits untouched before the glass drops its effect. */
-const val GLASS_LOD_IDLE_MS = 2_000L
-
-/** How long the glass takes to drop its effect, and to pick it back up. */
-const val GLASS_LOD_FADE_MS = 280
-
-/** The touches that bring the glass back to full while the player is up. */
-object GlassTouch {
-    private val events = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
-    )
-    val touches: kotlinx.coroutines.flow.SharedFlow<Unit> = events
-
-    /** A finger went down somewhere: the glass is worth its full cost again. */
-    fun note() {
-        events.tryEmit(Unit)
-    }
-}
-
-/**
  * True while the full player covers the page.
  */
 val LocalGlassCovered = staticCompositionLocalOf { false }
@@ -306,30 +271,21 @@ fun Modifier.liquidGlass(
     }
     val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
     val reveal = LocalGlassReveal.current
-    val effect = LocalGlassEffect.current
     val shown = Modifier.graphicsLayer { alpha = reveal() }
 
     return shown.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            // Only the effect fades: the page sample, the blur and the lens
-            // shrink together and at the end leave no effect chain at all. The
-            // tint, the rim, the shadow and the export below are untouched, so
-            // the surface never changes shape, never loses its edge and never
-            // takes the pill above it with it.
-            val strength = 1f - effect().coerceIn(0f, 1f)
-            if (strength > 0f) {
-                colorControls(saturation = 1f + 0.5f * VIBRANCY * strength)
-                blur((blurPx * strength).coerceAtLeast(0.5f))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    lens(
-                        refractionHeight = lensHeightPx * strength,
-                        refractionAmount = lensAmountPx * strength,
-                        depthEffect = !glassPerformance,
-                        chromaticAberration = !glassPerformance,
-                    )
-                }
+            colorControls(saturation = 1f + 0.5f * VIBRANCY)
+            blur(blurPx)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                lens(
+                    refractionHeight = lensHeightPx,
+                    refractionAmount = lensAmountPx,
+                    depthEffect = !glassPerformance,
+                    chromaticAberration = !glassPerformance,
+                )
             }
         },
         highlight = { Highlight.Default },

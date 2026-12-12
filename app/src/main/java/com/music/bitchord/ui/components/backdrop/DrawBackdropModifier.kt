@@ -33,7 +33,6 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
-import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
@@ -319,11 +318,7 @@ private class DrawBackdropNode(
 
     private val drawBackdropLayer: DrawScope.() -> Unit = {
         val layer = graphicsLayer
-        // Vendored addition: with no effect chain there is nothing the sampled
-        // page is needed for — it is the page, still visible through the tint —
-        // so the capture is skipped, and a glass that has faded its effect out
-        // costs one draw pass instead of a record, an upscale and a blur.
-        if (layer != null && effectScope.renderEffect != null) {
+        if (layer != null) {
             val padding = padding
             val scale = backdropScale
 
@@ -350,10 +345,7 @@ private class DrawBackdropNode(
     // the surface's cost on every frame it is exported.
     private val drawRecordedBackdrop: DrawScope.() -> Unit = {
         val layer = graphicsLayer
-        // Vendored addition: nothing was recorded when the effect chain is
-        // empty, so the export beside it draws only its tint rather than a
-        // stale sample of the page.
-        if (layer != null && effectScope.renderEffect != null) {
+        if (layer != null) {
             val scale = backdropScale
             if (scale != 1f) {
                 // Vendored addition: stretch the low resolution layer back over the
@@ -417,10 +409,6 @@ private class DrawBackdropNode(
 
     fun invalidateDrawCache() {
         observeEffects()
-        // Vendored addition: an effect read in the draw phase (a fade, a slide)
-        // changes the layer's render effect, and that alone does not schedule a
-        // frame — the surface has to be drawn again for the new numbers to land.
-        invalidateDraw()
     }
 
     private fun observeEffects() {

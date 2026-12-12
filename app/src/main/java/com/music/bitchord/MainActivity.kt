@@ -291,12 +291,8 @@ import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScr
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
 import com.music.bitchord.ui.components.LocalAppBackdrop
-import com.music.bitchord.ui.components.GLASS_LOD_FADE_MS
-import com.music.bitchord.ui.components.GLASS_LOD_IDLE_MS
 import com.music.bitchord.ui.components.GLASS_REVEAL_MS
 import com.music.bitchord.ui.components.GlassCoverage
-import com.music.bitchord.ui.components.GlassTouch
-import com.music.bitchord.ui.components.LocalGlassEffect
 import com.music.bitchord.ui.components.LocalGlassReveal
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -417,9 +413,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -543,35 +536,9 @@ class MainActivity : AppCompatActivity() {
                     if (!glassOn || glassCovered) glassReveal.snapTo(0f)
                     else glassReveal.animateTo(1f, tween(GLASS_REVEAL_MS))
                 }
-                // The glass keeps its look over the player; it gives up only
-                // what it costs. Two seconds without a finger on the screen and
-                // the blur, the lens and the colour pass stop while the tint,
-                // the rim and the shadow stay — and the drop is a fade, not a
-                // swap: only the effect goes, never the surface. A touch puts
-                // the effect back, because a drag is exactly where the blur is
-                // looked at.
-                val glassLod = remember { mutableStateOf(false) }
-                val glassEffect = remember { Animatable(0f) }
-                LaunchedEffect(glassLod.value) {
-                    glassEffect.animateTo(
-                        targetValue = if (glassLod.value) 1f else 0f,
-                        animationSpec = tween(GLASS_LOD_FADE_MS),
-                    )
-                }
-                LaunchedEffect(glassOn, glassCovered) {
-                    glassLod.value = false
-                    if (!glassOn || !glassCovered) return@LaunchedEffect
-                    launch { GlassTouch.touches.collect { glassLod.value = false } }
-                    // Seeded with one event so the two seconds start when the
-                    // player opens, not at the first touch.
-                    merge(flowOf(Unit), GlassTouch.touches)
-                        .debounce(GLASS_LOD_IDLE_MS)
-                        .collect { glassLod.value = true }
-                }
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides glassOn,
-                    LocalGlassEffect provides { glassEffect.value },
                     LocalGlassReveal provides { glassReveal.value },
                     LocalAppBackdrop provides appBackdrop,
                     com.music.bitchord.ui.perf.LocalDetailLevel provides detailLevel,
@@ -589,19 +556,7 @@ class MainActivity : AppCompatActivity() {
                 // the split is about to be laid out in.
                 BoxWithConstraints(
                     Modifier
-                        .fillMaxSize()
-                        // Every finger in the app, seen before anything consumes
-                        // it: the glass LOD goes off while a hand is on the
-                        // screen and starts its two seconds again when the hand
-                        // lifts. Not consumed here, only watched.
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial)
-                                    GlassTouch.note()
-                                }
-                            }
-                        },
+                        .fillMaxSize(),
                 ) {
                     BitChordApp(
                         darkTheme = darkTheme,

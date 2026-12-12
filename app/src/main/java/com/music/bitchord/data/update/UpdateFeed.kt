@@ -51,6 +51,11 @@ data class UpdateDocument(
      * channel instead of on nothing.
      */
     val channelOptions: List<String> = emptyList(),
+    /**
+     * The release the document announces, whether or not it carries a link yet.
+     * [release] is the installable one; this is what the file says is published.
+     */
+    val published: UpdateRelease? = null,
 )
 
 /**
@@ -67,6 +72,9 @@ object UpdateFeed {
     /** The live document. Not a copy in the repository: the API is the source. */
     const val URL = "https://raw.githubusercontent.com/howeudhx/Api/refs/heads/main/UpdateAPI.json"
 
+    /** Where this app's own release files are published; see [offered]. */
+    const val RELEASES = "https://github.com/howeudhx/bitchord-beta/releases"
+
     /** How many different update screens the app knows; see [stageOf]. */
     const val STAGES = 4
 
@@ -78,7 +86,7 @@ object UpdateFeed {
     fun document(raw: String): UpdateDocument? = runCatching {
         val root = json.parseToJsonElement(raw) as? JsonObject ?: return null
         val options = root.strings("_channelOptions")
-        val release = UpdateRelease(
+        val parsed = UpdateRelease(
             version = root.text("version").orEmpty(),
             // A document that lists its channels but forgets to name the one it
             // is on is on the first channel it declared.
@@ -90,13 +98,34 @@ object UpdateFeed {
             // Read as a paragraph or as a list of lines, which is how it gets
             // written by hand as often as not.
             notes = root.blockText("notes").orEmpty(),
-        ).takeIf { it.version.isNotEmpty() && it.downloadUrl.isNotEmpty() }
+        ).takeIf { it.version.isNotEmpty() }
         UpdateDocument(
             enabled = root.flag("enabled", default = false),
-            release = release,
+            release = parsed?.takeIf { it.downloadUrl.isNotEmpty() },
             channelOptions = options,
+            published = parsed,
         )
     }.getOrNull()
+
+    /**
+     * What to put on screen, using the file's own link when it has one and the
+     * app's release convention when the document leaves `downloadUrl` out.
+     *
+     * The app is the thing being updated, so it knows where its own files live:
+     * `v<version>/Loerka-Music-<version>-arm64-v8a.apk` under [RELEASES]. A
+     * document that names a version but not its file would otherwise read as
+     * "no update", which is exactly how a published release ends up showing
+     * nothing at all.
+     */
+    fun offered(document: UpdateDocument?, installedVersion: String): UpdateRelease? {
+        decide(document, installedVersion)?.let { return it }
+        val doc = document ?: return null
+        if (!doc.enabled) return null
+        val published = doc.published ?: return null
+        if (published.downloadUrl.isNotEmpty()) return null
+        if (!AppUpdateChecker.isNewer(published.version, installedVersion)) return null
+        return published.copy(downloadUrl = "$RELEASES/download/v${published.version}/Loerka-Music-${published.version}-arm64-v8a.apk")
+    }
 
     /**
      * The release to put on screen, or null.

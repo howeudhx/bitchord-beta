@@ -126,7 +126,7 @@ object UpdateCenter {
             // A document that could not be read is not an answer: the network
             // being away must never drop an update that is already downloaded.
             val document = runCatching { loadDocument() }.getOrNull() ?: return@launch
-            val release = UpdateFeed.decide(document, BuildConfig.VERSION_NAME)
+            val release = UpdateFeed.offered(document, BuildConfig.VERSION_NAME)
             if (release == null) {
                 if (_state.value !is State.Downloading) clear(app)
                 return@launch
