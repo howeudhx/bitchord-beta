@@ -88,6 +88,8 @@ import com.music.bitchord.ui.components.feedSkeleton
 import com.music.bitchord.ui.components.recentlyPlayedSkeleton
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.trackColumnWidth
+import com.music.bitchord.ui.perf.LocalPlayerCovering
+import com.music.bitchord.ui.perf.meshPaused
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
 
@@ -897,19 +899,27 @@ internal fun NewShelfCard(
 }
 
 /**
- * Whether the feed this card sits in is being scrolled, as [LocalArtworkScrolling]
- * answers it. The service cards keep a blurred mesh drifting for as long as they
- * are composed; left running through a scroll, every one of them re-blurs a
- * layer on frames the list needs for itself, and everything glass over the page
- * re-records with it. Held where it is for the gesture, picked up after: the
- * mesh keeps its phase, so nothing jumps. Read through a derived state, so the
- * card recomposes when a scroll starts and ends, not while it runs.
+ * Whether an ambient mesh on the feed belongs still, as [LocalArtworkScrolling]
+ * and [LocalPlayerCovering] answer it. The service cards keep a blurred mesh
+ * drifting for as long as they are composed; left running through a scroll,
+ * every one of them re-blurs a layer on frames the list needs for itself, and
+ * everything glass over the page re-records with it. Left running under an open
+ * player it does the same for a picture that is not on screen at all: the player
+ * is opaque from edge to edge, and only the page's composition is kept current
+ * underneath it.
+ *
+ * Held where it is for either, picked up after: the mesh keeps its phase, so
+ * nothing jumps. Read through one derived state, so the card recomposes when
+ * either starts and ends, not while it runs.
  */
 @Composable
-private fun rememberFeedScrolling(): Boolean {
+private fun rememberMeshPaused(): Boolean {
     val scrolling = LocalArtworkScrolling.current
-    val moving by remember(scrolling) { derivedStateOf { scrolling() } }
-    return moving
+    val covering = LocalPlayerCovering.current
+    val paused by remember(scrolling, covering) {
+        derivedStateOf { meshPaused(scrolling(), covering()) }
+    }
+    return paused
 }
 
 /**
@@ -932,7 +942,7 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             trackKey = trackKey,
             continuous = true,
             blurRadius = 24.dp,
-            paused = rememberFeedScrolling(),
+            paused = rememberMeshPaused(),
         )
         Icon(
             imageVector = icon,
@@ -975,7 +985,7 @@ internal fun ShelfCard(
                         trackKey = "local:downloads",
                         continuous = true,
                         blurRadius = 24.dp,
-                        paused = rememberFeedScrolling(),
+                        paused = rememberMeshPaused(),
                     )
                     Icon(
                         imageVector = BitChordIcons.Download,

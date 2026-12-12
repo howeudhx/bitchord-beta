@@ -127,6 +127,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.music.bitchord.auth.DiscordLoginScreen
@@ -356,8 +358,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.onSizeChanged
 import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
+import com.music.bitchord.ui.perf.LocalPlayerCovering
+import com.music.bitchord.ui.perf.RefreshRequest
+import com.music.bitchord.ui.perf.rememberBatterySaverState
 import com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure
 import com.music.bitchord.ui.perf.rememberDetailLevel
+import com.music.bitchord.ui.perf.refreshRequestFor
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
@@ -394,8 +400,7 @@ import com.music.bitchord.data.canvas.keyColors
 import com.music.bitchord.ui.theme.SystemBarIcons
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
-import com.music.bitchord.ui.performance.resolveCappedRefreshRate
-import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
+import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -407,8 +412,6 @@ import java.util.Locale
 /** A full first screen of a native YouTube Music radio before AutoPlay tops it up. */
 /** How much of an artist page's header scrolls away before the top fade begins. */
 private const val TOP_FADE_START = 0.55f
-/** Low Performance never asks the window for more than this, whatever the panel can do. */
-private const val LOW_POWER_REFRESH_RATE_CAP = 90
 
 /** How much of the header's height the fade takes to reach full strength. */
 private const val TOP_FADE_RAMP = 0.3f
@@ -459,10 +462,11 @@ class MainActivity : AppCompatActivity() {
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val lowPerformance by AppSettings.lowPerformance.collectAsStateWithLifecycle()
+            val batterySaver = rememberBatterySaverState()
             // One answer for the whole app, decided here: the Low Performance
             // switch or the system's battery saver. See
             // [com.music.bitchord.ui.perf.rememberDetailLevel].
-            val detailLevel = rememberDetailLevel(lowPerformance)
+            val detailLevel = rememberDetailLevel(lowPerformance, batterySaver)
             // A saving or warming phone decodes canvas clips at 30 fps, not the
             // source's rate; see [com.music.bitchord.ui.perf.rememberCanvasFrameRatePressure].
             rememberCanvasFrameRatePressure()
@@ -470,13 +474,25 @@ class MainActivity : AppCompatActivity() {
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
-            LaunchedEffect(highPerformance, performanceRefreshRate, lowPerformance, composeView) {
-                applyPerformanceMode(
-                    highPerformance,
-                    performanceRefreshRate,
-                    lowPerformance,
-                    composeView,
-                )
+            // Recomputed from live power state, not kept from the composition
+            // that happened to run first: saver on drops the request, saver off
+            // asks for the user's own rate again, so the panel never stays at
+            // the rate the saver left it on.
+            val refreshRequest = refreshRequestFor(
+                highPerformance = highPerformance,
+                preferredRate = performanceRefreshRate,
+                lowPerformance = lowPerformance,
+                batterySaver = batterySaver,
+                supportedRates = composeView.display?.supportedPerformanceRefreshRates().orEmpty(),
+            )
+            LaunchedEffect(refreshRequest, composeView) {
+                applyPerformanceMode(refreshRequest, composeView)
+            }
+            // A display mode change, a dock or a call can take the mode away
+            // from the window while it is backgrounded; asking once more on
+            // resume puts it back.
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                applyPerformanceMode(refreshRequest, composeView)
             }
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -567,29 +583,18 @@ class MainActivity : AppCompatActivity() {
      * Requests a window refresh rate without forcing a display mode or
      * resolution. Android may still lower it for temperature, battery state or
      * hardware limits, which is why Settings describes this as a preference.
+     *
+     * The decision itself lives in [refreshRequestFor] so it can be checked
+     * without a device; this only puts the answer on the window.
      */
-    private fun applyPerformanceMode(
-        enabled: Boolean,
-        refreshRate: Int,
-        lowPerformance: Boolean,
-        composeView: View,
-    ) {
-        // Low Performance caps the window at 90 Hz and leaves it at the panel's
-        // own rate where that is all it has; a display with nothing under 90 keeps
-        // its slowest mode rather than being asked for something it cannot do.
-        val supportedRefreshRate = if (lowPerformance) {
-            composeView.display.resolveCappedRefreshRate(LOW_POWER_REFRESH_RATE_CAP)
-        } else {
-            composeView.display.resolvePerformanceRefreshRate(refreshRate)
-        }
-        val request = enabled || lowPerformance
+    private fun applyPerformanceMode(request: RefreshRequest, composeView: View) {
         window.attributes = window.attributes.apply {
-            preferredRefreshRate = if (request) supportedRefreshRate.toFloat() else 0f
+            preferredRefreshRate = request.hertz.toFloat()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.setFrameRatePowerSavingsBalanced(!request)
-            composeView.requestedFrameRate = if (request) {
-                supportedRefreshRate.toFloat()
+            window.setFrameRatePowerSavingsBalanced(request.powerSavingsBalanced)
+            composeView.requestedFrameRate = if (request.hertz > 0) {
+                request.hertz.toFloat()
             } else {
                 View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
             }
@@ -732,6 +737,12 @@ private fun BitChordApp(
     val coveredByPlayer by remember {
         derivedStateOf { showNowPlaying && playerDock.attached && playerDock.openFraction() >= 1f }
     }
+    // The player is up at all, which is the answer the page's own surfaces want:
+    // a mesh drifting under a player that is on its way up is already a blur
+    // nobody is looking at. Handed down as a lambda so the page is not
+    // recomposed on every frame of the sheet's travel — the one surface that
+    // cares reads it inside its own derived state.
+    val playerCovering = remember { { showNowPlaying } }
     // "Reduce animation" keeps the player as it always was: M3's own slide up
     // and down, its own scrim and window animations, no pull from the mini
     // player and no artwork flying between the two. Everything below that
@@ -3640,66 +3651,70 @@ private fun BitChordApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                                onItemClick = { item, shelfTitle ->
-                                    val song = shelfSong(item)
-                                    // Hoisted because ShelfItem lives in :shared, and
-                                    // Kotlin will not smart-cast a public nullable
-                                    // property declared in another module.
-                                    val browseId = item.browseId
-                                    when {
-                                        song != null -> playRadio(
-                                            song,
-                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
-                                        )
-                                        browseId != null -> viewModel.openDetail(
-                                            browseId = browseId,
-                                            title = item.title,
-                                            subtitle = item.subtitle,
-                                            thumbnailUrl = item.thumbnailUrl,
-                                        )
-                                    }
-                                },
-                                onItemLongPress = onShelfLongPress,
-                                onRetry = viewModel::loadHome,
-                                refreshing = MainViewModel.Feed.HOME in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
-                                pullState = homePull,
-                                contentPadding = listPadding,
-                                onLoadMore = viewModel::loadMoreHome,
-                                loadingMore = homeLoadingMore,
-                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
-                                topPicks = topPicks,
-                                topPicksLoading = topPicksLoading,
-                                listenerName = account?.name,
-                                // Neither shelf is drawn without its callback.
-                                onTopPickClick = openTopPick.takeUnless { hideTopPicks },
-                                onMoodClick = playMood.takeUnless { hideHomeMoods },
-                                onMoodsShowAll = { navigator.push(AppRoute.Moods) },
-                                // Nothing on Home is seen while the greeting covers it.
-                                artworkMotion = artworkMotion,
-                                replayYear = replayYearBadge,
-                                onTopPickLongPress = { pick ->
-                                    pick.browseId?.let { browseId ->
-                                        onShelfLongPress(
-                                            ShelfItem(
-                                                title = pick.title,
-                                                subtitle = pick.artistName.orEmpty(),
-                                                thumbnailUrl = pick.images.firstOrNull(),
-                                                videoId = null,
+                            TAB_HOME -> CompositionLocalProvider(
+                                LocalPlayerCovering provides playerCovering,
+                            ) {
+                                HomeScreen(
+                                    state = visibleHomeState,
+                                    listState = homeListState,
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
+                                    title = stringResource(R.string.listen_now),
+                                    signedIn = signedIn,
+                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                    onItemClick = { item, shelfTitle ->
+                                        val song = shelfSong(item)
+                                        // Hoisted because ShelfItem lives in :shared, and
+                                        // Kotlin will not smart-cast a public nullable
+                                        // property declared in another module.
+                                        val browseId = item.browseId
+                                        when {
+                                            song != null -> playRadio(
+                                                song,
+                                                QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                            )
+                                            browseId != null -> viewModel.openDetail(
                                                 browseId = browseId,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = item.thumbnailUrl,
+                                            )
+                                        }
+                                    },
+                                    onItemLongPress = onShelfLongPress,
+                                    onRetry = viewModel::loadHome,
+                                    refreshing = MainViewModel.Feed.HOME in refreshing,
+                                    onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                                    pullState = homePull,
+                                    contentPadding = listPadding,
+                                    onLoadMore = viewModel::loadMoreHome,
+                                    loadingMore = homeLoadingMore,
+                                    recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
+                                    topPicks = topPicks,
+                                    topPicksLoading = topPicksLoading,
+                                    listenerName = account?.name,
+                                    // Neither shelf is drawn without its callback.
+                                    onTopPickClick = openTopPick.takeUnless { hideTopPicks },
+                                    onMoodClick = playMood.takeUnless { hideHomeMoods },
+                                    onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                    // Nothing on Home is seen while the greeting covers it.
+                                    artworkMotion = artworkMotion,
+                                    replayYear = replayYearBadge,
+                                    onTopPickLongPress = { pick ->
+                                        pick.browseId?.let { browseId ->
+                                            onShelfLongPress(
+                                                ShelfItem(
+                                                    title = pick.title,
+                                                    subtitle = pick.artistName.orEmpty(),
+                                                    thumbnailUrl = pick.images.firstOrNull(),
+                                                    videoId = null,
+                                                    browseId = browseId,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,

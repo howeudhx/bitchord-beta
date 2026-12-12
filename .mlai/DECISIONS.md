@@ -98,3 +98,33 @@ settings, so a renamed speaker reads as renamed.
 - `AudioOutputStatus` re-reads it on `ACTION_ACL_CONNECTED/DISCONNECTED`,
   `ACTION_NAME_CHANGED`, `ACTION_ALIAS_CHANGED` and `STATE_ON` of the adapter,
   so a rename while music plays updates the caption without a restart.
+
+## A certificate names the phones and the build it runs on (2026-12)
+
+The issuer's list can pin an entry to one phone and one app version. Anything
+that does not fit is no access at all — no player, no downloads, no way round
+it from a notification or a car remote.
+
+- `Version` is one value: `ALL`, absent, or unreadable allows every build; a
+  number allows exactly that version (`1.5.0` is still `1.5`; `1.4.2` and
+  `1.6` are not).
+- `Device` is `ALL`, absent, or a list of names, read from either a string or
+  an array.
+- A name matches when it equals `Build.MODEL`, `Build.DEVICE` or `Build.BOARD`
+  (case and separators ignored), including as a token of one of them (`X6873`
+  inside `Infinix-X6873`). The name the phone is sold under never matches on
+  its own: the right marketing name with a different model is a refusal.
+- A refusal is `accessLocked` plus `CertificateStore.denial` (`DEVICE` or
+  `VERSION`), so the existing gate and `PlaybackService` refusal do the work.
+  The gate shows `ไม่สามารถยืนยันสิทธิ์การใช้งานได้ กรุณาลองใหม่หรือติดต่อผู้พัฒนา`
+  (`certificate_denied_body`) with the device label, so the model can be added
+  to the list, and a retry that repeats the read.
+- The refusal is written to prefs (`denial`), so a restart comes back locked
+  instead of open for the seconds before the first read. The first entry that
+  fits clears it, and so does `redeem()` — which answers `NOT_ALLOWED` for an
+  ID issued to another phone or another build.
+- `CertificateRulesTest` pins the rules against a sample list; nothing here is
+  exercised on a device in CI.
+- The API document is issued by hand: shipping a new version means either
+  raising a pinned `Version` or setting it to `ALL`, or that version's installs
+  are refused.

@@ -527,9 +527,11 @@ fun CanvasArtworkPlayer(
     organicReveal: CanvasOrganicReveal? = null,
 ) {
     val scrolling = LocalArtworkScrolling.current
-    // Low Performance: no clip decodes at all, in a list or in the player. The
-    // still stands in for it, so nothing blinks.
-    val lowDetail = LocalDetailLevel.current == DetailLevel.Minimal
+    // Below [DetailLevel.Full] no clip decodes at all, in a list or in the
+    // player: Low Performance says so outright, and battery saver's Reduced
+    // holds the sleeve on its still frame instead of feeding a decoder a frame
+    // at a time. The still is already the cover, so nothing blinks.
+    val lowDetail = LocalDetailLevel.current != DetailLevel.Full
     PlayerPlatform.host.CanvasVideo(
         CanvasVideoSpec(
             canvas = canvas,

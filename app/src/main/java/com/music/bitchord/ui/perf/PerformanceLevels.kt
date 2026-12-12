@@ -33,17 +33,19 @@ private const val RECOVERY_HOLD_MS = 8_000L
 /**
  * Whether the frame-time watch may lower the app's level at all.
  *
- * Off, because no surface reads [DetailLevel.Reduced]: the player host, the mesh
- * backdrop and the shelf all compare the level to [DetailLevel.Minimal] and
- * ignore everything else. With no reader the watch buys nothing, and it costs:
- * a verdict lowers the level on a slow stretch and raises it again
- * [RECOVERY_HOLD_MS] later, and on a phone that is merely warm (clocks capped,
- * frames running long) it keeps firing and keeps lifting, so the answer swings
- * while the screen is already struggling. The listener it registers also runs
- * once per drawn frame for nothing.
+ * Off. [DetailLevel.Reduced] does now have readers — the mesh backdrop holds
+ * its drift and drops the blur, clips stay on their still, the shelf draws no
+ * backdrop — but the cost of the watch itself is unchanged: a verdict lowers
+ * the level on a slow stretch and raises it again [RECOVERY_HOLD_MS] later, and
+ * on a phone that is merely warm (clocks capped, frames running long) it keeps
+ * firing and keeps lifting, so the answer swings while the screen is already
+ * struggling. The listener it registers also runs once per drawn frame for
+ * nothing. Battery saver and Low Performance are decisions the user made;
+ * this one would be an inference from frames that are already late.
  *
- * Turn it on together with the first surface that actually drops detail at
- * [DetailLevel.Reduced].
+ * Turning it on needs the watch reworked first — one verdict per slow stretch,
+ * and no listener registered while the app is already at Reduced — not another
+ * surface that reacts to the level.
  */
 private const val WATCH_SLOW_FRAMES = false
 
@@ -59,15 +61,23 @@ private const val WATCH_SLOW_FRAMES = false
  * [WATCH_SLOW_FRAMES].
  */
 @Composable
-fun rememberDetailLevel(lowPerformance: Boolean): DetailLevel {
-    if (lowPerformance) return DetailLevel.Minimal
-    if (rememberBatterySaver()) return DetailLevel.Reduced
-    if (WATCH_SLOW_FRAMES && rememberSlowFrames()) return DetailLevel.Reduced
-    return DetailLevel.Full
+fun rememberDetailLevel(
+    lowPerformance: Boolean,
+    batterySaver: Boolean = rememberBatterySaverState(),
+): DetailLevel {
+    if (WATCH_SLOW_FRAMES && rememberSlowFrames() && !lowPerformance && !batterySaver) {
+        return DetailLevel.Reduced
+    }
+    return detailLevelFor(lowPerformance, batterySaver)
 }
 
+/**
+ * The system's battery saver, kept live: the broadcast arrives whichever screen
+ * is on top, so the level and the window's rate follow the switch both ways
+ * rather than only in the direction they were last composed in.
+ */
 @Composable
-private fun rememberBatterySaver(): Boolean {
+fun rememberBatterySaverState(): Boolean {
     val context = LocalContext.current
     val power = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     var saving by remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }

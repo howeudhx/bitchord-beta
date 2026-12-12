@@ -23,14 +23,21 @@ fun Display?.supportedPerformanceRefreshRates(): List<Int> {
 
 /** Maps a saved preference to a real mode, including preferences restored on another device. */
 fun Display?.resolvePerformanceRefreshRate(preferred: Int): Int =
-    supportedPerformanceRefreshRates().minBy { abs(it - preferred) }
+    supportedPerformanceRefreshRates().nearestRefreshRate(preferred)
 
 /**
  * The fastest mode at or under [cap] — 90 Hz on a 120 Hz panel is 90, and on a
  * 60 Hz panel is 60, not something the display cannot select. Only a display
  * with no mode under the cap keeps its slowest one.
  */
-fun Display?.resolveCappedRefreshRate(cap: Int): Int {
-    val rates = supportedPerformanceRefreshRates()
-    return rates.lastOrNull { it <= cap } ?: rates.first()
+fun Display?.resolveCappedRefreshRate(cap: Int): Int =
+    supportedPerformanceRefreshRates().cappedRefreshRate(cap)
+
+/** [nearestRefreshRate] over a list of modes, for callers that already have them. */
+fun List<Int>.nearestRefreshRate(preferred: Int): Int = minBy { abs(it - preferred) }
+
+/** [cappedRefreshRate] over a list of modes, for callers that already have them. */
+fun List<Int>.cappedRefreshRate(cap: Int): Int {
+    if (isEmpty()) return MIN_PERFORMANCE_REFRESH_RATE
+    return lastOrNull { it <= cap } ?: first()
 }

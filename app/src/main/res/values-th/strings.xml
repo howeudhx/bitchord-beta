@@ -1695,4 +1695,17 @@
     <string name="service_terms_ready">อ่านครบทุกหมวดแล้ว</string>
     <string name="service_terms_accept">ยอมรับและเข้าใช้งาน</string>
     <string name="service_terms_accept_note">การกดยอมรับจะบันทึกข้อกำหนดฉบับนี้และเวอร์ชันแอปนี้ไว้ในเครื่อง หากข้อกำหนดถูกแก้ไขหรือมีเวอร์ชันใหม่ ระบบจะขอให้ยอมรับอีกครั้ง</string>
+
+    <!-- Fonts and the animation note -->
+    <string name="font_add">เพิ่มฟอนต์…</string>
+    <string name="font_add_detail">เลือกไฟล์ .ttf หรือ .otf จากไฟล์ของคุณ</string>
+    <string name="font_app_default">ค่าเริ่มต้นของแอป</string>
+    <string name="font_app_default_detail">ไทป์เฟซที่แอปจัดวางอยู่</string>
+    <string name="font_latin_title">ฟอนต์ละติน</string>
+    <string name="font_remove">นำออก</string>
+    <string name="font_thai_bundled">Google Sans Thai</string>
+    <string name="font_thai_bundled_detail">มาพร้อมแอป · น้ำหนักจริง ทำมาสำหรับภาษาไทย</string>
+    <string name="font_thai_title">ฟอนต์ไทย</string>
+    <string name="font_uploaded_detail">ไฟล์ฟอนต์ที่เพิ่มแล้ว</string>
+    <string name="reduce_animation_system_off">ปิดอยู่ในการตั้งค่าการช่วยเหลือพิเศษของ Android</string>
 </resources>

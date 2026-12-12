@@ -46,10 +46,18 @@ val LocalDetailLevel = compositionLocalOf { DetailLevel.Full }
  */
 val LocalFeedMoving = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
+/**
+ * What to draw at right now, from the app's level and whether the feed is moving.
+ *
+ * [DetailLevel.Minimal] is the user's Low Performance switch and no scroll gets
+ * to lift it. Any other level drops to [DetailLevel.Reduced] while the feed
+ * moves, so a card gives up its backdrop for the length of the gesture.
+ */
+fun drawnLevel(requested: DetailLevel, feedMoving: Boolean): DetailLevel {
+    if (requested == DetailLevel.Minimal) return DetailLevel.Minimal
+    return if (feedMoving) DetailLevel.Reduced else requested
+}
+
 /** What to draw at right now: the app's level, or [DetailLevel.Reduced] while the feed moves. */
 @Composable
-fun effectiveDetailLevel(): DetailLevel {
-    val requested = LocalDetailLevel.current
-    if (requested == DetailLevel.Minimal) return DetailLevel.Minimal
-    return if (LocalFeedMoving.current.value) DetailLevel.Reduced else requested
-}
+fun effectiveDetailLevel(): DetailLevel = drawnLevel(LocalDetailLevel.current, LocalFeedMoving.current.value)

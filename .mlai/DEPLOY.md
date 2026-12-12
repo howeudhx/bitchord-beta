@@ -52,6 +52,10 @@ Version: bump `bitchordVersionCode` and `bitchordBetaSuffix` in the root
 ./gradlew --offline --no-daemon :app:testDevDebugUnitTest --tests 'com.music.bitchord.Certificate*'
 ```
 
-`LocaleStringsTest` fails for all 17 non-English locales: the certificate and
-font strings exist only in `values/` and `values-th/`. Pre-existing, not a
-regression from a feature change.
+The whole suite: `./gradlew --offline --no-daemon :app:testDevDebugUnitTest`.
+Read the real total off `app/build/test-results/testDevDebugUnitTest/*.xml`
+(192 classes, 1656 tests, 1 skipped as of 1.5.4 with the vault and mesh work);
+Gradle's console will not give you a count. `LocaleStringsTest` used to fail for
+all 17 non-English locales — every locale values file now carries the
+certificate, font, terms and low-performance strings, so a new key must be
+added to all 19 of them, not just `values/` and `values-th/`.

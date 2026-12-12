@@ -315,6 +315,28 @@ object ListeningStats {
     // ── Reading ─────────────────────────────────────────────────────────────
 
     /**
+     * How many whole plays [videoId] has had on this device: every month still
+     * on disk, plus the one held open.
+     *
+     * A count rather than a Replay. It answers one question — has this track
+     * been listened to enough times that its artwork is worth keeping past the
+     * cache — so it looks a handful of month files up by a single id instead of
+     * merging them. Other devices' copies are left out on purpose: what is kept
+     * is kept for what this phone has played.
+     */
+    suspend fun playsFor(videoId: String): Int = withContext(Dispatchers.IO) {
+        if (!ready || videoId.isBlank()) return@withContext 0
+        val openKey = synchronized(lock) { open?.key }
+        var total = synchronized(lock) {
+            open?.tracks?.get(videoId)?.plays ?: 0
+        }
+        months().filter { it.toString() != openKey }.forEach { month ->
+            read(month.toString())?.tracks?.firstOrNull { it.id == videoId }?.let { total += it.plays }
+        }
+        total
+    }
+
+    /**
      * The Replay for [period], merged off disk.
      *
      * Off the main thread and off the open bucket both: the months it needs are

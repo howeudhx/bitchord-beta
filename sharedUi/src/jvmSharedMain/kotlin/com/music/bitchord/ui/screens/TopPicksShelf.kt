@@ -435,9 +435,11 @@ private fun ReleaseArt(url: String?, modifier: Modifier, motion: CardMotionSourc
     // steps out as the clip comes in.
     var covered by remember { mutableFloatStateOf(0f) }
     Box(modifier.background(Color.Black)) {
-        // Low Performance draws no backdrop at all: the card is a cover, a caption
-        // and a gradient, which is everything the shape needs.
-        val backdropUrl = if (effectiveDetailLevel() == DetailLevel.Minimal) {
+        // Only Full draws a backdrop: Low Performance and battery saver both go
+        // without, and the card is a cover, a caption and a gradient, which is
+        // everything the shape needs. Two AsyncImages and a second blur per card
+        // is the cost this saves.
+        val backdropUrl = if (effectiveDetailLevel() != DetailLevel.Full) {
             null
         } else {
             url.croppedAt(BACKDROP_SOURCE_PX).whenArtworkReady()

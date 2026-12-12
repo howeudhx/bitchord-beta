@@ -140,6 +140,11 @@ internal fun MeshGradientBackground(
     directStill: Boolean = false,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    // Battery saver drops to [DetailLevel.Reduced]: the blobs hold still and the
+    // 64dp backdrop blur goes with them, which is the largest per-frame drawing
+    // cost in the app. The colours stay where they are, so nothing jumps.
+    val detailLevel = LocalDetailLevel.current
+    val fullDetail = detailLevel == DetailLevel.Full
 
     val lastDrawn = remember { LastLegacyAmbientColors() }
     val held = remember(mix) {
@@ -153,7 +158,7 @@ internal fun MeshGradientBackground(
 
     // Each colour slot crossfades independently when the track (palette) changes,
     // unless "reduce animation" is on, in which case colours snap straight to target.
-    val colorSpec: AnimationSpec<Color> = if (directStill || reduceAnimation || !animated) snap() else tween(colorFadeMillis)
+    val colorSpec: AnimationSpec<Color> = if (directStill || reduceAnimation || !animated || !fullDetail) snap() else tween(colorFadeMillis)
     val (animatedColors, baseColor) = key(snapKey) {
         val slots = tuned.mapIndexed { index, color ->
             animateColorAsState(color, colorSpec, label = "meshColor$index")
@@ -167,10 +172,10 @@ internal fun MeshGradientBackground(
     // Read in the draw lambda, not here: an Animatable read during draw
     // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled) {
+    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled, fullDetail) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
-            paused || mix != null || settled -> Unit
+            paused || mix != null || settled || !fullDetail -> Unit
             // A full turn at a time, restarted rather than looped with an
             // infinite spec: the blobs' speeds are irrational multiples of each
             // other, so the pattern never repeats, and a linear phase keeps the
@@ -231,7 +236,7 @@ internal fun MeshGradientBackground(
             ) else Modifier.drawBehind {
                 drawRect(ambientColor(held.base, target?.base, mix.ease()))
             })
-            .blur(blurRadius),
+            .then(if (fullDetail) Modifier.blur(blurRadius) else Modifier),
     ) {
         val drift = phase.value
 
@@ -379,8 +384,11 @@ fun cyclingMeshPalette(
     val reduceAnimationSetting by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     // Low Performance freezes the palette cycle too: it is the one thing in the
     // player that keeps redrawing while a track plays, background or not.
+    // Battery saver ([DetailLevel.Reduced]) freezes it as well and snaps between
+    // palettes rather than sliding: a palette swap nobody is watching is a
+    // crossfade nobody is watching.
     val reduceAnimation = reduceAnimationSetting ||
-        LocalDetailLevel.current == DetailLevel.Minimal
+        LocalDetailLevel.current != DetailLevel.Full
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(reduceAnimation, stepMillis, running) {
         if (reduceAnimation || !running) return@LaunchedEffect
