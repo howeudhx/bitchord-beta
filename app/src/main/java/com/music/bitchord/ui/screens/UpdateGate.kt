@@ -73,6 +73,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.update3d.Scenes
+import com.music.bitchord.ui.update3d.UpdateSceneBackdrop
 import com.music.bitchord.data.update.ReleaseChannel
 import com.music.bitchord.data.update.UpdateCenter
 import com.music.bitchord.data.update.UpdateFeed
@@ -107,7 +109,7 @@ internal fun UpdateGate() {
     val current = state ?: return
     val release = current.release
     val forced = release.forceUpdate
-    val stage = remember(release.version) { UpdateStage.of(UpdateFeed.stageOf(release)) }
+    val stage = remember(release.releaseChannel) { UpdateStage.of(release.releaseChannel) }
 
     Dialog(
         onDismissRequest = { if (!forced) UpdateCenter.later(context) },
@@ -133,7 +135,13 @@ internal fun UpdateGate() {
             release = release,
             stage = stage,
             reduceMotion = reduceMotion,
-            onDownload = { UpdateCenter.download(context) },
+            onDownload = {
+                if (release.hasDownload) {
+                    UpdateCenter.download(context)
+                } else {
+                    UpdateCenter.openPage(context, release.pageUrl)
+                }
+            },
             onStop = { UpdateCenter.cancel(context) },
             onLater = { UpdateCenter.later(context) },
             onInstall = { UpdateCenter.install(context) },
@@ -185,7 +193,26 @@ private fun UpdateSurface(
             .fillMaxSize()
             .background(palette.base),
     ) {
-        StageBackdrop(stage, palette, motion)
+        UpdateSceneBackdrop(
+            spec = when (stage) {
+                UpdateStage.AURORA -> Scenes.stable
+                UpdateStage.ORBIT -> Scenes.beta
+                UpdateStage.TAPE -> Scenes.nightly
+            },
+            reduceMotion = reduceMotion,
+            modifier = Modifier.fillMaxSize(),
+            fallback = { StageBackdrop(stage, palette, motion) },
+        )
+        // Keeps the copy readable over whichever picture ended up behind it.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.base.copy(alpha = 0.10f), palette.base.copy(alpha = 0.74f)),
+                    ),
+                ),
+        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -199,7 +226,6 @@ private fun UpdateSurface(
             when (stage) {
                 UpdateStage.AURORA -> AuroraLayout(state, release, palette, reduceMotion, actions)
                 UpdateStage.ORBIT -> OrbitLayout(state, release, palette, reduceMotion, actions)
-                UpdateStage.GRID -> GridLayout(state, release, palette, reduceMotion, actions)
                 UpdateStage.TAPE -> TapeLayout(state, release, palette, reduceMotion, actions)
             }
         }
@@ -208,9 +234,9 @@ private fun UpdateSurface(
 
 /** 0..1 loop for the backdrop; held still when the system or the user asks for less motion. */
 @Composable
-private fun rememberMotion(reduceMotion: Boolean, stage: UpdateStage): Float {
+private fun rememberMotion(reduceMotion: Boolean, stage: UpdateStage? = null): Float {
     if (reduceMotion) return 0.32f
-    val transition = rememberInfiniteTransition(label = "update-$stage")
+    val transition = rememberInfiniteTransition(label = "update-${stage ?: "bar"}")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -395,7 +421,7 @@ private fun StageBar(
         animationSpec = if (reduceMotion) snap() else tween(320),
         label = "bar",
     )
-    val sweep = rememberMotion(reduceMotion, UpdateStage.GRID)
+    val sweep = rememberMotion(reduceMotion)
     Canvas(modifier.fillMaxWidth().height(10.dp)) {
         val radius = size.height / 2
         drawRoundRect(
@@ -572,9 +598,11 @@ private fun fractionOf(state: UpdateCenter.State): Float? = when (state) {
     is UpdateCenter.State.Available, is UpdateCenter.State.Failed -> 0f
 }
 
-private fun primaryLabel(state: UpdateCenter.State): Int = when (state) {
-    is UpdateCenter.State.Available -> R.string.download_now
-    is UpdateCenter.State.Failed -> R.string.try_again
+private fun primaryLabel(state: UpdateCenter.State, release: UpdateRelease): Int = when (state) {
+    is UpdateCenter.State.Available ->
+        if (release.hasDownload) R.string.download_now else R.string.open_releases_page
+    is UpdateCenter.State.Failed ->
+        if (release.hasDownload) R.string.try_again else R.string.open_releases_page
     is UpdateCenter.State.Ready -> R.string.install_now
     is UpdateCenter.State.Downloading -> if (state.running) R.string.update_downloading else R.string.download_now
     is UpdateCenter.State.Verifying -> R.string.update_verifying
@@ -651,7 +679,7 @@ private fun AuroraLayout(
             NotesBlock(release, palette, palette.ink, maxHeight = 150.dp)
             Spacer(Modifier.height(18.dp))
             PrimaryAction(
-                label = stringResource(primaryLabel(state)),
+                label = stringResource(primaryLabel(state, release)),
                 palette = palette,
                 enabled = actionsEnabled(state),
                 shape = RoundedCornerShape(18.dp),
@@ -756,7 +784,7 @@ private fun OrbitLayout(
         }
         Spacer(Modifier.height(16.dp))
         PrimaryAction(
-            label = stringResource(primaryLabel(state)),
+            label = stringResource(primaryLabel(state, release)),
             palette = palette,
             enabled = actionsEnabled(state),
             shape = CircleShape,
@@ -775,119 +803,6 @@ private fun OrbitLayout(
                 )
 
                 !forced -> GhostAction(stringResource(R.string.later), palette, actions.later)
-            }
-        }
-        StatusLine(state, release, palette)
-    }
-}
-
-@Composable
-private fun GridLayout(
-    state: UpdateCenter.State,
-    release: UpdateRelease,
-    palette: UpdatePalette,
-    reduceMotion: Boolean,
-    actions: UpdateActions,
-) {
-    val forced = release.forceUpdate
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 16.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "UPDATE",
-                color = palette.accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 3.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.weight(1f))
-            if (!forced) CloseButton(palette, actions.later)
-        }
-        Spacer(Modifier.height(28.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = release.version,
-                color = palette.ink,
-                fontSize = 64.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = (-2).sp,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.padding(bottom = 8.dp)) {
-                ChannelBadge(release, palette, mono = true)
-            }
-        }
-        Text(
-            text = release.title.ifBlank { stringResource(R.string.software_update) },
-            color = palette.ink.copy(alpha = 0.8f),
-            fontSize = 16.sp,
-            lineHeight = 23.sp,
-            fontFamily = FontFamily.Monospace,
-        )
-        Spacer(Modifier.height(22.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StageBar(
-                value = fractionOf(state),
-                palette = palette,
-                reduceMotion = reduceMotion,
-                ticks = true,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = when (state) {
-                    is UpdateCenter.State.Downloading -> "${percentOf(state)}%"
-                    is UpdateCenter.State.Ready, is UpdateCenter.State.Installing -> "100%"
-                    else -> "--"
-                },
-                color = palette.accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        MetaRow(state, palette)
-        Spacer(Modifier.height(24.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.ink.copy(alpha = 0.10f)),
-        )
-        Spacer(Modifier.height(22.dp))
-        Box(Modifier.weight(1f, fill = false)) {
-            NotesBlock(release, palette, palette.ink, mono = true)
-        }
-        Spacer(Modifier.height(18.dp))
-        PrimaryAction(
-            label = stringResource(primaryLabel(state)).uppercase(),
-            palette = palette,
-            enabled = actionsEnabled(state),
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-            onClick = primaryAction(state, actions),
-        )
-        Row(
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            when {
-                state is UpdateCenter.State.Downloading && state.running -> GhostAction(
-                    stringResource(R.string.update_cancel_download).uppercase(), palette, actions.stop,
-                )
-
-                !forced -> GhostAction(stringResource(R.string.later).uppercase(), palette, actions.later)
             }
         }
         StatusLine(state, release, palette)
@@ -965,7 +880,7 @@ private fun TapeLayout(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             PrimaryAction(
-                label = stringResource(primaryLabel(state)),
+                label = stringResource(primaryLabel(state, release)),
                 palette = palette,
                 enabled = actionsEnabled(state),
                 shape = RoundedCornerShape(16.dp),

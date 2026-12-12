@@ -18,6 +18,18 @@ data class UpdateRelease(
 ) {
     val releaseChannel: ReleaseChannel get() = ReleaseChannel.of(channel, isNightly)
 
+    /**
+     * Whether the document points at an APK the app can fetch itself.
+     *
+     * The live document ships `"downloadUrl": ""` while a build is still being
+     * uploaded, and that release is still one the user should be told about —
+     * the download button then opens the releases page instead.
+     */
+    val hasDownload: Boolean get() = downloadUrl.startsWith("https://", ignoreCase = true)
+
+    /** What the download button opens: the APK, or the page it is published on. */
+    val pageUrl: String get() = if (hasDownload) downloadUrl else AppUpdateChecker.RELEASES_URL
+
     /** The lines of [notes], one per change. */
     val noteLines: List<String> get() = UpdateFeed.noteLines(notes)
 }
@@ -57,9 +69,6 @@ object UpdateFeed {
     /** The live document. Not a copy in the repository: the API is the source. */
     const val URL = "https://raw.githubusercontent.com/howeudhx/Api/refs/heads/main/UpdateAPI.json"
 
-    /** How many different update screens the app knows; see [stageOf]. */
-    const val STAGES = 4
-
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -75,7 +84,7 @@ object UpdateFeed {
             downloadUrl = root.text("downloadUrl").orEmpty(),
             title = root.text("title").orEmpty(),
             notes = root.text("notes").orEmpty(),
-        ).takeIf { it.version.isNotEmpty() && it.downloadUrl.isNotEmpty() }
+        ).takeIf { it.version.isNotEmpty() }
         UpdateDocument(enabled = root.flag("enabled", default = false), release = release)
     }.getOrNull()
 
@@ -93,18 +102,6 @@ object UpdateFeed {
         val release = doc.release ?: return null
         if (!AppUpdateChecker.isNewer(release.version, installedVersion)) return null
         return release
-    }
-
-    /**
-     * Which of the [STAGES] screens this release gets.
-     *
-     * Taken from the version's own last number, so the next release is always a
-     * different screen from this one: 1.7 is stage 3, 1.8 is stage 0.
-     */
-    fun stageOf(release: UpdateRelease): Int {
-        val digits = release.version.takeLastWhile { it.isDigit() }
-        val n = digits.toIntOrNull() ?: release.version.sumOf { it.code }
-        return ((n % STAGES) + STAGES) % STAGES
     }
 
     /** `notes` split into one line per change, bullet markers and blank lines dropped. */

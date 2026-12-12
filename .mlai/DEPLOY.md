@@ -13,8 +13,10 @@ export HOME=/vercel/sandbox/home \
        JAVA_HOME=/opt/java/jdk
 ```
 
-Use `--offline --no-daemon`: the caches are warm, and a reused daemon keeps the
-`HOME` it started with.
+Use `--offline --no-daemon` for a release build once the caches are warm (a
+reused daemon keeps the `HOME` it started with). A cold cache is not warm:
+`--offline` then fails on whatever was never downloaded, and unit-test
+dependencies are usually the first thing missing.
 
 ```sh
 ./gradlew --offline --no-daemon :app:assembleDevRelease
@@ -29,6 +31,24 @@ Version: bump `bitchordVersionCode` and `bitchordBetaSuffix` in the root
 ```sh
 /vercel/sandbox/android-sdk/build-tools/36.0.0/aapt2 dump badging <apk> | head -1
 ```
+
+## A fresh sandbox needs three fixes before Gradle runs
+
+1. The wrapper distribution may exist only as a `.part` under
+   `~/.gradle/wrapper/dists/gradle-8.11.1-bin/<hash>/`, and Java cannot fetch
+   it (`UnknownHostException: services.gradle.org`). `curl` can: download the
+   zip, unzip it into that `<hash>` directory and `touch
+   gradle-8.11.1-bin.zip.ok`.
+2. Java ignores the environment proxy variables. Pass the egress proxy to
+   Gradle as JVM system properties, read from `$https_proxy` without printing
+   it: `GRADLE_OPTS="-Dhttps.proxyHost=$host -Dhttps.proxyPort=$port
+   -Dhttp.proxyHost=$host -Dhttp.proxyPort=$port"`. Without it every artifact
+   resolution fails, starting with `kotlin-stdlib`.
+3. `gradlew` has no exec bit in the checkout: run `bash gradlew` or `chmod +x`.
+
+Platform 36 installs itself from dl.google.com on the first configure (again
+only with the proxy properties set); `compileSdk = 37` is accepted by AGP
+8.10.1 because `android.properties` carries `android.suppressUnsupportedCompileSdk=36,37`.
 
 ## Publishing
 
@@ -49,13 +69,22 @@ Version: bump `bitchordVersionCode` and `bitchordBetaSuffix` in the root
 ## Tests
 
 ```sh
-./gradlew --offline --no-daemon :app:testDevDebugUnitTest --tests 'com.music.bitchord.Certificate*'
+bash gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.bitchord.Certificate*'
 ```
 
-The whole suite: `./gradlew --offline --no-daemon :app:testDevDebugUnitTest`.
+The whole suite: `bash gradlew --no-daemon :app:testDevDebugUnitTest`.
 Read the real total off `app/build/test-results/testDevDebugUnitTest/*.xml`
-(192 classes, 1656 tests, 1 skipped as of 1.5.4 with the vault and mesh work);
-Gradle's console will not give you a count. `LocaleStringsTest` used to fail for
-all 17 non-English locales — every locale values file now carries the
+(194 classes, 1673 tests, 1 skipped on 2026-12-12, with the update-gate and 3D
+work); Gradle's console will not give you a count. `LocaleStringsTest` used to
+fail for all 17 non-English locales — every locale values file now carries the
 certificate, font, terms and low-performance strings, so a new key must be
 added to all 19 of them, not just `values/` and `values-th/`.
+
+## Secrets the build reads from the machine, never from the repo
+
+`LASTFM_API_KEY`, `LASTFM_SECRET` and `PO_TOKEN_API_KEY` come from
+`local.properties` or the environment and land in `BuildConfig`. Empty is a
+supported state: poToken minting then reports "PO_TOKEN_API_KEY is not
+configured" and playback falls back instead of calling Google with an empty
+`x-goog-api-key`. A machine without `local.properties` therefore builds an APK
+with no poToken key.

@@ -371,13 +371,23 @@ class PoTokenWebView private constructor(
         handleResponseBody: (String) -> Unit,
     ) {
         scope.launch(exceptionHandler) {
+            // The key is supplied per machine (local.properties / env, see
+            // app/build.gradle.kts). Without it the call would go out with an
+            // empty x-goog-api-key and fail as a 4xx; failing here says why.
+            val apiKey = BuildConfig.PO_TOKEN_API_KEY
+            if (apiKey.isEmpty()) {
+                onInitializationErrorCloseAndCancel(
+                    PoTokenException("PO_TOKEN_API_KEY is not configured"),
+                )
+                return@launch
+            }
             val requestBuilder = okhttp3.Request.Builder()
                 .post(data.toRequestBody())
                 .headers(mapOf(
                     "User-Agent" to USER_AGENT,
                     "Accept" to "application/json",
                     "Content-Type" to "application/json+protobuf",
-                    "x-goog-api-key" to GOOGLE_API_KEY,
+                    "x-goog-api-key" to apiKey,
                     "x-user-agent" to "grpc-web-javascript/0.1",
                 ).toHeaders())
                 .url(url)
@@ -440,7 +450,6 @@ class PoTokenWebView private constructor(
 
     companion object {
         private const val TAG = "PoTokenWebView"
-        private const val GOOGLE_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
         private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"

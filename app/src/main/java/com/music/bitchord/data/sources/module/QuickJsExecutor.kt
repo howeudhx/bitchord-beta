@@ -469,13 +469,16 @@ internal object QuickJsExecutor {
                     val url = resolveUrl(rawUrl, fetchBase)
 
                     TrackLog.d(TAG, "  → fetch $method ${redactModuleUrl(url)}")
-                    val (statusCode, responseBody) = fetchUrlSync(url, method, headersJson, body, fetchBase)
-                    TrackLog.d(TAG, "    HTTP $statusCode (${responseBody.length} bytes)")
+                    val response = fetchUrlSync(url, method, headersJson, body, fetchBase)
+                    TrackLog.d(TAG, "    HTTP ${response.status} (${response.text.length} bytes)")
 
                     val respObj = JSONObject().apply {
-                        put("status", statusCode)
-                        put("ok", statusCode in 200..299)
-                        put("body", responseBody)
+                        put("status", response.status)
+                        put("ok", response.status in 200..299)
+                        put("body", response.text)
+                        // Only carried when re-encoding `body` would not give the
+                        // bytes back (a binary or mis-declared-charset payload).
+                        response.bodyBase64?.let { put("bodyBase64", it) }
                     }
                     return respObj.toString()
                 }
@@ -495,6 +498,51 @@ internal object QuickJsExecutor {
         // Expose a web-compatible fetch() surface over the native binding.
         qjs.evaluate<Unit>(
             """
+            var __spineUtf8 = function(str) {
+                var out = [];
+                for (var i = 0; i < str.length; i++) {
+                    var c = str.charCodeAt(i);
+                    if (c < 0x80) {
+                        out.push(c);
+                    } else if (c < 0x800) {
+                        out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+                    } else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+                        var next = str.charCodeAt(i + 1);
+                        if (next >= 0xDC00 && next <= 0xDFFF) {
+                            var cp = 0x10000 + ((c - 0xD800) << 10) + (next - 0xDC00);
+                            out.push(
+                                0xF0 | (cp >> 18),
+                                0x80 | ((cp >> 12) & 0x3F),
+                                0x80 | ((cp >> 6) & 0x3F),
+                                0x80 | (cp & 0x3F)
+                            );
+                            i++;
+                            continue;
+                        }
+                        out.push(0xEF, 0xBF, 0xBD);
+                    } else {
+                        out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+                    }
+                }
+                return new Uint8Array(out);
+            };
+
+            var __spineBase64 = function(b64) {
+                var table = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+                var clean = b64.replace(/[^A-Za-z0-9+\/]/g, '');
+                var out = new Uint8Array(Math.floor(clean.length * 3 / 4));
+                var o = 0, buf = 0, bits = 0;
+                for (var i = 0; i < clean.length; i++) {
+                    buf = (buf << 6) | table.indexOf(clean.charAt(i));
+                    bits += 6;
+                    if (bits >= 8) {
+                        bits -= 8;
+                        out[o++] = (buf >> bits) & 0xFF;
+                    }
+                }
+                return out.subarray(0, o);
+            };
+
             var fetch = async function(url, options) {
                 var method = 'GET';
                 var headers = '{}';
@@ -523,7 +571,14 @@ internal object QuickJsExecutor {
                     statusText: raw.ok ? 'OK' : 'Error',
                     json: function() { try { return JSON.parse(respBody); } catch(e) { throw new Error('Invalid JSON: ' + respBody.substring(0, 200)); } },
                     text: function() { return respBody; },
-                    arrayBuffer: function() { throw new Error('Not implemented'); },
+                    arrayBuffer: function() {
+                        // Fresh buffer per call, like a real Response: a caller
+                        // that detaches it must not affect a later reader.
+                        var bytes = raw.bodyBase64
+                            ? __spineBase64(raw.bodyBase64)
+                            : __spineUtf8(respBody);
+                        return bytes.buffer;
+                    },
                     clone: function() { return this; },
                     headers: { get: function(k) { return null; } }
                 };
@@ -553,13 +608,26 @@ internal object QuickJsExecutor {
         }
     }
 
+    /**
+     * What a module fetch produced: the status of the final (non-redirect)
+     * response, its body decoded as UTF-8 for `text()`/`json()`, and — only
+     * when that decoding is lossy — the original bytes as base64 so
+     * `arrayBuffer()` can still hand back exactly what the server sent.
+     */
+    private data class FetchedResponse(val status: Int, val text: String, val bodyBase64: String?)
+
+    private fun fetchedResponse(status: Int, bytes: ByteArray): FetchedResponse {
+        val body = ModuleFetchBody.of(bytes)
+        return FetchedResponse(status = status, text = body.text, bodyBase64 = body.base64)
+    }
+
     private fun fetchUrlSync(
         url: String,
         method: String,
         headersJson: String,
         body: String?,
         fetchBase: String,
-    ): Pair<Int, String> {
+    ): FetchedResponse {
         var currentUrl = url
         var currentHeaders = parseHeaders(headersJson)
         repeat(ModuleSandboxPolicy.MAX_REDIRECTS + 1) {
@@ -591,12 +659,12 @@ internal object QuickJsExecutor {
                     currentUrl = next
                     return@repeat
                 }
-                val body = response.body ?: return response.code to ""
+                val body = response.body ?: return fetchedResponse(response.code, ByteArray(0))
                 if (body.contentLength() > ModuleSandboxPolicy.MAX_RESPONSE_BYTES) {
                     throw IllegalStateException("Module response exceeded the size limit")
                 }
                 val bytes = body.byteStream().use { readBounded(it, ModuleSandboxPolicy.MAX_RESPONSE_BYTES) }
-                return response.code to bytes.toString(Charsets.UTF_8)
+                return fetchedResponse(response.code, bytes)
             }
         }
         throw IllegalStateException("Module request followed too many redirects")

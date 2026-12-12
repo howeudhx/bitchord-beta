@@ -17,28 +17,38 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.data.update.ReleaseChannel
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * The four update screens.
+ * The three update screens.
  *
- * Every release is shown on a different one — the stage comes from the version
- * number itself (see `UpdateFeed.stageOf`), so 1.7 and 1.8 can never share a
- * layout. They are four takes on the same event rather than four skins: a
- * growing aurora, an orbit completing, a scan finding a result, a poster with
- * the number as the picture.
+ * The channel decides which one (see [UpdateStage.of]), so a release looks the
+ * way its channel is meant to: a growing aurora for stable, an orbit closing
+ * for beta, a poster with the number as the picture for nightly.
  */
 internal enum class UpdateStage {
     AURORA,
     ORBIT,
-    GRID,
     TAPE;
 
     companion object {
-        fun of(index: Int): UpdateStage = entries[((index % entries.size) + entries.size) % entries.size]
+        /**
+         * The screen a channel gets.
+         *
+         * The document's own channel says which: stable is the calm aurora,
+         * beta the orbit as it closes, nightly the poster in the dark. A
+         * version number never picks the layout, so two releases on the same
+         * channel are shown the same way.
+         */
+        fun of(channel: ReleaseChannel): UpdateStage = when (channel) {
+            ReleaseChannel.STABLE -> AURORA
+            ReleaseChannel.BETA -> ORBIT
+            ReleaseChannel.NIGHTLY -> TAPE
+        }
     }
 }
 
@@ -70,15 +80,6 @@ internal fun paletteOf(stage: UpdateStage): UpdatePalette = when (stage) {
         warm = Color(0xFFFFD37A),
     )
 
-    UpdateStage.GRID -> UpdatePalette(
-        base = Color(0xFF05070A),
-        deep = Color(0xFF0C1418),
-        ink = Color(0xFFE8F2F6),
-        accent = Color(0xFF5FE38C),
-        secondary = Color(0xFF7FD8FF),
-        warm = Color(0xFFFFE08A),
-    )
-
     UpdateStage.TAPE -> UpdatePalette(
         base = Color(0xFF0F040A),
         deep = Color(0xFF220914),
@@ -98,7 +99,6 @@ internal fun StageBackdrop(stage: UpdateStage, palette: UpdatePalette, motion: F
         when (stage) {
             UpdateStage.AURORA -> aurora(palette, motion, drift)
             UpdateStage.ORBIT -> orbitField(palette, motion, drift)
-            UpdateStage.GRID -> gridField(palette, motion)
             UpdateStage.TAPE -> tapeField(palette, motion)
         }
     }
@@ -188,42 +188,6 @@ private fun DrawScope.orbitField(palette: UpdatePalette, motion: Float, stars: L
         drawCircle(color.copy(alpha = 0.10f), 14.dp.toPx(), point)
         drawCircle(color.copy(alpha = 0.85f), 3.dp.toPx(), point)
     }
-}
-
-private fun DrawScope.gridField(palette: UpdatePalette, motion: Float) {
-    val step = 26.dp.toPx()
-    var y = step / 2
-    while (y < size.height) {
-        var x = step / 2
-        while (x < size.width) {
-            drawCircle(palette.ink.copy(alpha = 0.07f), 1.dp.toPx(), Offset(x, y))
-            x += step
-        }
-        y += step
-    }
-    val bandY = (motion % 1f) * size.height
-    drawRect(
-        brush = Brush.verticalGradient(
-            listOf(Color.Transparent, palette.accent.copy(alpha = 0.16f), Color.Transparent),
-            startY = bandY - size.height * 0.14f,
-            endY = bandY + size.height * 0.14f,
-        ),
-        topLeft = Offset(0f, bandY - size.height * 0.14f),
-        size = Size(size.width, size.height * 0.28f),
-    )
-    drawLine(
-        color = palette.accent.copy(alpha = 0.5f),
-        start = Offset(0f, bandY),
-        end = Offset(size.width, bandY),
-        strokeWidth = 1.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)),
-    )
-    drawLine(
-        color = palette.ink.copy(alpha = 0.06f),
-        start = Offset(size.width * 0.08f, 0f),
-        end = Offset(size.width * 0.08f, size.height),
-        strokeWidth = 1.dp.toPx(),
-    )
 }
 
 private fun DrawScope.tapeField(palette: UpdatePalette, motion: Float) {

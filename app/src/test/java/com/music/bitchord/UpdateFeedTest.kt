@@ -1,7 +1,9 @@
 package com.music.bitchord
 
+import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.update.ReleaseChannel
 import com.music.bitchord.data.update.UpdateFeed
+import com.music.bitchord.ui.screens.UpdateStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -100,9 +102,21 @@ class UpdateFeedTest {
     }
 
     @Test
-    fun aReleaseWithoutADownloadLinkIsNotOffered() {
+    fun aReleaseWithoutADownloadLinkIsStillOfferedFromTheReleasesPage() {
+        // The live document ships "downloadUrl": "" while a build is uploaded;
+        // that release is still news, and the button opens the releases page.
         val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
-        assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))
+        val release = UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5")
+        assertNotNull(release)
+        assertFalse(release!!.hasDownload)
+        assertEquals(AppUpdateChecker.RELEASES_URL, release.pageUrl)
+    }
+
+    @Test
+    fun aReleaseWithADownloadLinkKeepsItsOwnUrl() {
+        val release = UpdateFeed.decide(UpdateFeed.document(document), "1.5.5")!!
+        assertTrue(release.hasDownload)
+        assertEquals(release.downloadUrl, release.pageUrl)
     }
 
     @Test
@@ -121,13 +135,17 @@ class UpdateFeedTest {
     }
 
     @Test
-    fun everyReleaseGetsItsOwnScreen() {
-        val stages = (7..10).map { minor ->
-            val release = UpdateFeed.document(document.replace("\"version\": \"1.7\"", "\"version\": \"1.$minor\""))!!.release!!
-            UpdateFeed.stageOf(release)
-        }
-        assertEquals(4, stages.toSet().size)
-        stages.zipWithNext().forEach { (a, b) -> assertTrue("consecutive releases share stage $a", a != b) }
-        assertEquals(stages.first(), UpdateFeed.stageOf(UpdateFeed.document(document)!!.release!!) )
+    fun theChannelPicksTheScreenNotTheVersion() {
+        val stable = UpdateFeed.document(document)!!.release!!
+        val beta = UpdateFeed.document(document.replace("\"channel\": \"Stable\"", "\"channel\": \"Beta\""))!!.release!!
+        val nightly = UpdateFeed.document(document.replace("\"channel\": \"Stable\"", "\"channel\": \"Nightly\""))!!.release!!
+
+        assertEquals(UpdateStage.AURORA, UpdateStage.of(stable.releaseChannel))
+        assertEquals(UpdateStage.ORBIT, UpdateStage.of(beta.releaseChannel))
+        assertEquals(UpdateStage.TAPE, UpdateStage.of(nightly.releaseChannel))
+
+        // The next release on the same channel lands on the same screen.
+        val next = UpdateFeed.document(document.replace("\"version\": \"1.7\"", "\"version\": \"1.8\""))!!.release!!
+        assertEquals(UpdateStage.of(stable.releaseChannel), UpdateStage.of(next.releaseChannel))
     }
 }

@@ -157,6 +157,16 @@ object UpdateCenter {
         UpdateDownloadService.start(context, release)
     }
 
+    /** The download button's other road: the page the release is published on. */
+    fun openPage(context: Context, url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
     fun cancel(context: Context) {
         val state = _state.value as? State.Downloading ?: return
         UpdateDownloadService.cancel(context)

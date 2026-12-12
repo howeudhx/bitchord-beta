@@ -36,6 +36,18 @@ val lastfmSecret: String = (
     ).trim()
 
 /*
+ * The API key the poToken WebView sends to Google's BotGuard service. Like the
+ * Last.fm pair it is supplied per machine and never committed: without it the
+ * app still runs, but poToken minting is unavailable and playback falls back to
+ * the un-tokened stream (see PoTokenWebView.makeBotguardServiceRequest).
+ */
+val poTokenApiKey: String = (
+    localProps.getProperty("PO_TOKEN_API_KEY")
+        ?: System.getenv("PO_TOKEN_API_KEY")
+        ?: ""
+    ).trim()
+
+/*
  * Where Listen Together's party server lives. Not a credential — it is a public
  * URL, and every device in a party has to be pointed at the same one — but it is
  * deployment-specific rather than a property of the source, which is what puts
@@ -95,6 +107,9 @@ android {
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        // Empty is a supported state: poToken minting is then skipped rather
+        // than sending an empty x-goog-api-key to Google.
+        buildConfigField("String", "PO_TOKEN_API_KEY", "\"${poTokenApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
             "String",
             "LISTEN_TOGETHER_SERVER",
@@ -381,6 +396,16 @@ dependencies {
         isTransitive = false
     }
     implementation("androidx.palette:palette-ktx:1.0.0")
+
+    // ---- The update gate's 3D channel scenes: Filament + glTF ----
+    // The three stage scenes are real .glb assets lit and animated by
+    // UpdateSceneView; filament-utils brings ModelViewer (render loop, camera,
+    // lights), gltfio loads the models, and filament-android is the engine.
+    // Pinned exactly: the AARs carry the native .so payload, so an accidental
+    // bump would change the shipped APK without anyone deciding it.
+    implementation("com.google.android.filament:filament-android:1.77.3")
+    implementation("com.google.android.filament:filament-utils-android:1.77.3")
+    implementation("com.google.android.filament:gltfio-android:1.77.3")
 
     // ---- Frosted glass / progressive blur (Telegram-style bars) ----
     implementation("dev.chrisbanes.haze:haze:1.3.1")
