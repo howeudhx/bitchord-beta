@@ -2,6 +2,7 @@ package com.music.bitchord.data.update
 
 import com.music.bitchord.data.AppUpdateChecker
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -53,7 +54,21 @@ enum class ReleaseChannel {
 }
 
 /** The whole document: the switch that turns update checks off, and the release it offers. */
-data class UpdateDocument(val enabled: Boolean, val release: UpdateRelease?)
+data class UpdateDocument(
+    val enabled: Boolean,
+    val release: UpdateRelease?,
+    /**
+     * `_channelOptions`: the channels the document says it may be on. Read so a
+     * document that lists its channels but forgets to name one still lands on a
+     * channel instead of on nothing.
+     */
+    val channelOptions: List<String> = emptyList(),
+    /**
+     * The release the document announces, whether or not it carries a link yet.
+     * [release] is the installable one; this is what the file says is published.
+     */
+    val published: UpdateRelease? = null,
+)
 
 /**
  * Reads `UpdateAPI.json` and decides whether this install should be offered it.
@@ -69,6 +84,9 @@ object UpdateFeed {
     /** The live document. Not a copy in the repository: the API is the source. */
     const val URL = "https://raw.githubusercontent.com/howeudhx/Api/refs/heads/main/UpdateAPI.json"
 
+    /** Where this app's own release files are published; see [offered]. */
+    const val RELEASES = "https://github.com/howeudhx/bitchord-beta/releases"
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -76,17 +94,50 @@ object UpdateFeed {
 
     fun document(raw: String): UpdateDocument? = runCatching {
         val root = json.parseToJsonElement(raw) as? JsonObject ?: return null
-        val release = UpdateRelease(
+        val options = root.strings("_channelOptions")
+        val parsed = UpdateRelease(
             version = root.text("version").orEmpty(),
-            channel = root.text("channel").orEmpty(),
+            // A document that lists its channels but forgets to name the one it
+            // is on is on the first channel it declared.
+            channel = root.text("channel") ?: options.firstOrNull().orEmpty(),
             isNightly = root.flag("isNightly", default = false),
             forceUpdate = root.flag("forceUpdate", default = false),
             downloadUrl = root.text("downloadUrl").orEmpty(),
             title = root.text("title").orEmpty(),
-            notes = root.text("notes").orEmpty(),
+            // Read as a paragraph or as a list of lines, which is how it gets
+            // written by hand as often as not.
+            notes = root.blockText("notes").orEmpty(),
         ).takeIf { it.version.isNotEmpty() }
-        UpdateDocument(enabled = root.flag("enabled", default = false), release = release)
+        UpdateDocument(
+            enabled = root.flag("enabled", default = false),
+            // A release without its own link is not installable here, but it is
+            // not lost either: [offered] still shows it, from the app's own
+            // release files, instead of reading as "no update".
+            release = parsed?.takeIf { it.downloadUrl.isNotEmpty() },
+            channelOptions = options,
+            published = parsed,
+        )
     }.getOrNull()
+
+    /**
+     * What to put on screen, using the file's own link when it has one and the
+     * app's release convention when the document leaves `downloadUrl` out.
+     *
+     * The app is the thing being updated, so it knows where its own files live:
+     * `v<version>/Loerka-Music-<version>-arm64-v8a.apk` under [RELEASES]. A
+     * document that names a version but not its file would otherwise read as
+     * "no update", which is exactly how a published release ends up showing
+     * nothing at all.
+     */
+    fun offered(document: UpdateDocument?, installedVersion: String): UpdateRelease? {
+        decide(document, installedVersion)?.let { return it }
+        val doc = document ?: return null
+        if (!doc.enabled) return null
+        val published = doc.published ?: return null
+        if (published.downloadUrl.isNotEmpty()) return null
+        if (!AppUpdateChecker.isNewer(published.version, installedVersion)) return null
+        return published.copy(downloadUrl = "$RELEASES/download/v${published.version}/Loerka-Music-${published.version}-arm64-v8a.apk")
+    }
 
     /**
      * The release to put on screen, or null.
@@ -112,6 +163,23 @@ object UpdateFeed {
 
     private fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A list of names, written as an array or as the one string on its own. */
+    private fun JsonObject.strings(key: String): List<String> = when (val element = this[key]) {
+        is JsonArray -> element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        is JsonPrimitive -> listOfNotNull(element.contentOrNull?.trim()?.takeIf(String::isNotEmpty))
+        else -> emptyList()
+    }
+
+    /** Free text, written as a paragraph or as one string per line. */
+    private fun JsonObject.blockText(key: String): String? = when (val element = this[key]) {
+        is JsonArray -> element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+            .filter { it.isNotEmpty() }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("\n")
+        is JsonPrimitive -> element.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        else -> null
+    }
 
     private fun JsonObject.flag(key: String, default: Boolean): Boolean {
         val raw = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() ?: return default

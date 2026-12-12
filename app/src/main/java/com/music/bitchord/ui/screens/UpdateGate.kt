@@ -87,9 +87,10 @@ import kotlin.math.roundToInt
  * The update, in the app: read from the live document, downloaded here, checked
  * here, installed here.
  *
- * One screen per release, and the four of them share nothing but the actions —
- * the version decides which one (see [UpdateFeed.stageOf]), so no two releases
- * arrive looking the same. It sits above the app like the other gates, and a
+ * One screen per release channel, and they share nothing but the actions — the
+ * channel the document is on decides which one (see [ReleaseChannel]), so a
+ * stable and a nightly build never arrive looking the same. It sits above the
+ * app like the other gates, and a
  * `forceUpdate: true` release takes the back gesture and the close button away.
  */
 @Composable
@@ -98,12 +99,17 @@ internal fun UpdateGate() {
     val state by UpdateCenter.state.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { UpdateCenter.refresh(context) }
+    // Entering the app asks the document again, whatever the ten-minute
+    // throttle says: a rollout published between two uses should not wait.
+    // Both of these fire on one launch; the entry floor inside refresh folds
+    // them into one request.
+    LaunchedEffect(Unit) { UpdateCenter.refresh(context, onOpen = true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // Coming back from the installer is the one moment the truth about an
-        // install is knowable; the check itself is throttled inside.
+        // install is knowable, so a return to the app always reads the live
+        // document.
         UpdateCenter.onForeground(context)
-        UpdateCenter.refresh(context)
+        UpdateCenter.refresh(context, onOpen = true)
     }
 
     val current = state ?: return

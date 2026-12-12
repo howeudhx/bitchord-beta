@@ -80,6 +80,17 @@ object UpdateCenter {
     private const val KEY_TOTAL = "total_bytes"
     private const val CHECK_INTERVAL_MS = 10 * 60_000L
 
+    /**
+     * The floor between two checks when the app comes into the foreground.
+     *
+     * Entering the app is a reason to ask the document every time — a rollout
+     * published between two uses should not wait out the ten-minute throttle.
+     * This floor is only long enough to fold the gate's two "app just opened"
+     * calls of one launch (they arrive in the same frame) into one request; a
+     * real leave and return takes longer than that, so every entry asks.
+     */
+    private const val ENTRY_FLOOR_MS = 1_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var checkJob: Job? = null
 
@@ -93,11 +104,19 @@ object UpdateCenter {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Reads the document and puts up whatever it offers. Throttled, so resume can call it freely. */
-    fun refresh(context: Context, force: Boolean = false) {
+    /**
+     * Reads the document and puts up whatever it offers.
+     *
+     * [onOpen] is the entry point for "the user just came into the app": it
+     * skips the ten-minute throttle, so every launch and every return to the
+     * foreground asks the document again. Only [ENTRY_FLOOR_MS] separates two
+     * entries, which is what keeps one launch from becoming two requests.
+     */
+    fun refresh(context: Context, force: Boolean = false, onOpen: Boolean = false) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
-        if (!force && now - prefs(app).getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) {
+        val interval = if (onOpen) ENTRY_FLOOR_MS else CHECK_INTERVAL_MS
+        if (!force && now - prefs(app).getLong(KEY_LAST_CHECK, 0L) < interval) {
             restore(app)
             return
         }
@@ -107,7 +126,7 @@ object UpdateCenter {
             // A document that could not be read is not an answer: the network
             // being away must never drop an update that is already downloaded.
             val document = runCatching { loadDocument() }.getOrNull() ?: return@launch
-            val release = UpdateFeed.decide(document, BuildConfig.VERSION_NAME)
+            val release = UpdateFeed.offered(document, BuildConfig.VERSION_NAME)
             if (release == null) {
                 if (_state.value !is State.Downloading) clear(app)
                 return@launch
@@ -301,8 +320,11 @@ object UpdateCenter {
 
     private fun loadDocument(): UpdateDocument? {
         val request = Request.Builder()
+            // Live, not remembered: a fresh query key every time and every
+            // cache header that says so, so neither this app's HTTP cache nor
+            // the CDN in front of the file can answer with yesterday's rollout.
             .url("${UpdateFeed.URL}?t=${System.currentTimeMillis()}")
-            .header("Cache-Control", "no-cache")
+            .header("Cache-Control", "no-cache, no-store, max-age=0")
             .header("Pragma", "no-cache")
             .build()
         Http.transportClient.newCall(request).execute().use { response ->

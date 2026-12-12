@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.update.UpdateCenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -411,6 +412,10 @@ object CertificateStore {
     suspend fun checkOnEntry(context: Context): Boolean {
         val first = !entryChecked
         entryChecked = true
+        // The update document is read in the same pass as the certificate: one
+        // entry, one check, and both read from their live files rather than
+        // from a timer of their own.
+        UpdateCenter.refresh(context, onOpen = true)
         return if (first) refresh(context) else refreshIfStale(context)
     }
 

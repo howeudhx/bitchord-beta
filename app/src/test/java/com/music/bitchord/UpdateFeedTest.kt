@@ -102,14 +102,42 @@ class UpdateFeedTest {
     }
 
     @Test
-    fun aReleaseWithoutADownloadLinkIsStillOfferedFromTheReleasesPage() {
-        // The live document ships "downloadUrl": "" while a build is uploaded;
-        // that release is still news, and the button opens the releases page.
+    fun theLiveDocumentWithItsChannelListIsReadWhole() {
+        // The shape the live file is written in: the channel list is a key of
+        // its own, and notes can be written as one line per change.
+        val live = """
+            {
+              "enabled": true,
+              "version": "1.7",
+              "channel": "",
+              "_channelOptions": ["Update", "Stable", "Beta", "Nightly"],
+              "isNightly": false,
+              "forceUpdate": false,
+              "downloadUrl": "https://github.com/howeudhx/bitchord-beta/releases/download/v1.7/app.apk",
+              "title": "1.7",
+              "notes": ["Faster glass", "Update check on every entry"]
+            }
+        """.trimIndent()
+        val parsed = UpdateFeed.document(live)
+        assertNotNull(parsed)
+        assertEquals(listOf("Update", "Stable", "Beta", "Nightly"), parsed!!.channelOptions)
+        // No channel named, so the first one it declared is the one it is on.
+        assertEquals("Update", parsed.release?.channel)
+        assertEquals(ReleaseChannel.STABLE, parsed.release?.releaseChannel)
+        assertEquals(listOf("Faster glass", "Update check on every entry"), parsed.release?.noteLines)
+    }
+
+    @Test
+    fun aChannelListThatIsNotAListIsIgnored() {
+        val odd = document.replace("\"title\": \"Test\",", "\"title\": \"Test\", \"_channelOptions\": {\"a\": 1},")
+        assertEquals("Stable", UpdateFeed.document(odd)?.release?.channel)
+        assertEquals(emptyList<String>(), UpdateFeed.document(odd)?.channelOptions)
+    }
+
+    @Test
+    fun aReleaseWithoutADownloadLinkIsNotOffered() {
         val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
-        val release = UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5")
-        assertNotNull(release)
-        assertFalse(release!!.hasDownload)
-        assertEquals(AppUpdateChecker.RELEASES_URL, release.pageUrl)
+        assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))
     }
 
     @Test
@@ -117,6 +145,23 @@ class UpdateFeedTest {
         val release = UpdateFeed.decide(UpdateFeed.document(document), "1.5.5")!!
         assertTrue(release.hasDownload)
         assertEquals(release.downloadUrl, release.pageUrl)
+    }
+
+    @Test
+    fun aBlankLinkIsStillOfferedFromTheAppsOwnReleaseFiles() {
+        val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
+        // The rule for `decide` stands: a file with no link is not installable.
+        assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))
+        // `offered` is what the app uses: the version it named is looked up in
+        // the app's own releases, so a document written without a link shows the
+        // update instead of nothing.
+        assertEquals(
+            "https://github.com/howeudhx/bitchord-beta/releases/download/v1.7/Loerka-Music-1.7-arm64-v8a.apk",
+            UpdateFeed.offered(UpdateFeed.document(noLink), "1.5.5")?.downloadUrl,
+        )
+        // Nothing is offered to a build that is already ahead of the document.
+        assertNull(UpdateFeed.offered(UpdateFeed.document(noLink), "1.8"))
+        assertNull(UpdateFeed.offered(UpdateFeed.document(noLink.replace("\"enabled\": true", "\"enabled\": false")), "1.5.5"))
     }
 
     @Test
