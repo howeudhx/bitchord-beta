@@ -2192,6 +2192,13 @@ internal fun LyricsPanel(
             val offset = if (scrollLine < 0) 0 else index - scrollLine
             val distance = abs(offset)
             val isActive = isSynced && index in activeRows
+            // The line the panel has moved to pops as soon as it arrives, not
+            // when its first word is reached: the words are already under the
+            // eye, and the sweep then says which of them is being sung. The
+            // panel moves a run-up ahead of the singing (SCROLL_LEAD_*, at most
+            // 500 ms), so this leads the vocal by no more than that and only
+            // while the line before it is silent.
+            val announced = isActive || (isSynced && !browsing && !line.isGap && index == leadLine)
             // Symmetric either side of the playing line, and shallow: the two
             // rows around it stay readable so you can follow back over what was
             // just sung as well as ahead, and everything past that recedes to
@@ -2200,7 +2207,7 @@ internal fun LyricsPanel(
             val step = distance.coerceAtMost(falloff.lastIndex)
             val blur by animateDpAsState(
                 targetValue = when {
-                    !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
+                    !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || announced -> 0.dp
                     else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
                 },
                 animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
@@ -2213,7 +2220,7 @@ internal fun LyricsPanel(
                     // the only one at full strength, and what is not chosen
                     // steps back far enough that the answer is not in doubt.
                     picking -> if (index in picked) 1f else PICK_VEIL_ALPHA
-                    isActive -> 1f
+                    announced -> 1f
                     // Reading by hand is not following along: the stack flattens
                     // to one brightness so no row is being pointed at.
                     browsing -> BROWSING_ALPHA
@@ -2345,7 +2352,7 @@ internal fun LyricsPanel(
                     targetValue = when {
                         pressed -> PRESSED_SCALE
                         index in picked -> PICKED_SCALE
-                        isActive -> 1f
+                        announced -> 1f
                         else -> INACTIVE_SCALE
                     },
                     animationSpec = tween(
@@ -2356,9 +2363,10 @@ internal fun LyricsPanel(
                 )
                 // Apple's bloom on the line being sung. Fades in and out with
                 // the line rather than switching, so a handover is one line's
-                // light going down as the next one's comes up.
+                // light going down as the next one's comes up. It lights with
+                // the row, so the bloom is part of the pop, not a second arrival.
                 val glow by animateFloatAsState(
-                    targetValue = if (isActive && glowing) GLOW_ALPHA else 0f,
+                    targetValue = if (announced && glowing) GLOW_ALPHA else 0f,
                     animationSpec = tween(durationMillis = 420),
                     label = "lyricGlow",
                 )

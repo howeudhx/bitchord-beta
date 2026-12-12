@@ -29,6 +29,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -95,6 +96,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -287,6 +289,10 @@ import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScr
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.GLASS_REVEAL_MS
+import com.music.bitchord.ui.components.GlassCoverage
+import com.music.bitchord.ui.components.LocalGlassCovered
+import com.music.bitchord.ui.components.LocalGlassReveal
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
@@ -518,9 +524,22 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
+                // The full player takes the glass with it: while it covers the
+                // page there is nothing for a surface to glass over, and the
+                // blur would be paid for on a page nobody can see. Closing it
+                // brings the glass back as a fade — see LocalGlassReveal.
+                val glassOn = liquidGlassEnabled && !lowPerformance
+                val glassCovered by GlassCoverage.covered.collectAsState()
+                val glassReveal = remember { Animatable(if (glassOn) 1f else 0f) }
+                LaunchedEffect(glassOn, glassCovered) {
+                    if (!glassOn || glassCovered) glassReveal.snapTo(0f)
+                    else glassReveal.animateTo(1f, tween(GLASS_REVEAL_MS))
+                }
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides (liquidGlassEnabled && !lowPerformance),
+                    LocalLiquidGlassEnabled provides (glassOn && !glassCovered),
+                    LocalGlassCovered provides glassCovered,
+                    LocalGlassReveal provides { glassReveal.value },
                     LocalAppBackdrop provides appBackdrop,
                     com.music.bitchord.ui.perf.LocalDetailLevel provides detailLevel,
                 ) {
@@ -710,6 +729,10 @@ private fun BitChordApp(
     // The DAC's own volume while direct USB output owns it; the full player
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
+    // The glass goes away under the full player — a surface sampling a page
+    // nobody can see is blur paid for nothing — and comes back as a fade once
+    // it closes. See LocalGlassReveal.
+    androidx.compose.runtime.SideEffect { GlassCoverage.covered.value = showNowPlaying }
     // The Top Picks and mood artwork loop forever; nobody sees it with the
     // app in the background or Now Playing pulled up over the page.
     val appForeground = com.music.bitchord.ui.rememberIsForeground()

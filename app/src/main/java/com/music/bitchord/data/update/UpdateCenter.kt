@@ -80,6 +80,16 @@ object UpdateCenter {
     private const val KEY_TOTAL = "total_bytes"
     private const val CHECK_INTERVAL_MS = 10 * 60_000L
 
+    /**
+     * The floor between two checks when the app comes back to the front.
+     *
+     * Entering the app is a reason to ask the document every time — a rollout
+     * published between two uses should not wait out the throttle — but the
+     * gate and the lifecycle observer both fire on one launch, and those two
+     * calls must not become two requests.
+     */
+    private const val OPEN_FLOOR_MS = 15_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var checkJob: Job? = null
 
@@ -93,11 +103,19 @@ object UpdateCenter {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Reads the document and puts up whatever it offers. Throttled, so resume can call it freely. */
-    fun refresh(context: Context, force: Boolean = false) {
+    /**
+     * Reads the document and puts up whatever it offers.
+     *
+     * [onOpen] is the entry point for "the user just came back to the app":
+     * it shortens the throttle to [OPEN_FLOOR_MS], so every launch and every
+     * return to the foreground asks the document again while the two call
+     * sites on one launch still collapse into one request.
+     */
+    fun refresh(context: Context, force: Boolean = false, onOpen: Boolean = false) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
-        if (!force && now - prefs(app).getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) {
+        val interval = if (onOpen) OPEN_FLOOR_MS else CHECK_INTERVAL_MS
+        if (!force && now - prefs(app).getLong(KEY_LAST_CHECK, 0L) < interval) {
             restore(app)
             return
         }
