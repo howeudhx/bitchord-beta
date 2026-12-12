@@ -65,11 +65,33 @@ val LocalGlassReveal = staticCompositionLocalOf<() -> Float> { { 1f } }
 const val GLASS_REVEAL_MS = 450
 
 /**
- * True while the full player covers the page.
+ * True while the glass keeps its look but gives up the effect it costs.
  *
- * A boolean for the places that decide *whether* to glass at all — a surface
- * whose own reduced-blur path ignores [LocalLiquidGlassEnabled] still has to
- * go flat under the player.
+ * The surface still draws its tint, its rim and its shadow, so it reads as the
+ * same glass; what it does not do is capture the page underneath and blur it.
+ * Decided by the app, never by the surface — see [GlassTouch].
+ */
+val LocalGlassLod = staticCompositionLocalOf { false }
+
+/** How long the player sits untouched before the glass drops its effect. */
+const val GLASS_LOD_IDLE_MS = 2_000L
+
+/** The touches that bring the glass back to full while the player is up. */
+object GlassTouch {
+    private val events = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    val touches: kotlinx.coroutines.flow.SharedFlow<Unit> = events
+
+    /** A finger went down somewhere: the glass is worth its full cost again. */
+    fun note() {
+        events.tryEmit(Unit)
+    }
+}
+
+/**
+ * True while the full player covers the page.
  */
 val LocalGlassCovered = staticCompositionLocalOf { false }
 
@@ -276,6 +298,20 @@ fun Modifier.liquidGlass(
     val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
     val reveal = LocalGlassReveal.current
     val shown = Modifier.graphicsLayer { alpha = reveal() }
+
+    // The LOD keeps the glass and drops its cost: the same tint, rim and edge
+    // over the page, with no capture of the page and no blur of it.
+    if (LocalGlassLod.current) {
+        return clip(shape)
+            .background(surfaceTintColor, shape)
+            .then(
+                HighlightElement(
+                    shapeProvider = ShapeProvider { shape },
+                    highlight = { Highlight.Default },
+                ),
+            )
+            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+    }
 
     return shown.drawBackdrop(
         backdrop = backdrop,

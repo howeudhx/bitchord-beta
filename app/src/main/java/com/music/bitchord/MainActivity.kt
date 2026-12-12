@@ -102,6 +102,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -289,9 +291,11 @@ import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScr
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.GLASS_LOD_IDLE_MS
 import com.music.bitchord.ui.components.GLASS_REVEAL_MS
 import com.music.bitchord.ui.components.GlassCoverage
-import com.music.bitchord.ui.components.LocalGlassCovered
+import com.music.bitchord.ui.components.GlassTouch
+import com.music.bitchord.ui.components.LocalGlassLod
 import com.music.bitchord.ui.components.LocalGlassReveal
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -412,6 +416,9 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -535,10 +542,27 @@ class MainActivity : AppCompatActivity() {
                     if (!glassOn || glassCovered) glassReveal.snapTo(0f)
                     else glassReveal.animateTo(1f, tween(GLASS_REVEAL_MS))
                 }
+                // The glass keeps its look over the player; it gives up only
+                // what it costs. Two seconds without a finger on the screen and
+                // the backdrop capture, the blur and the lens stop while the
+                // tint, the rim and the shadow stay — the surface still reads as
+                // glass. A touch puts the effect back, because a drag is exactly
+                // where the blur is looked at.
+                val glassLod = remember { mutableStateOf(false) }
+                LaunchedEffect(glassOn, glassCovered) {
+                    glassLod.value = false
+                    if (!glassOn || !glassCovered) return@LaunchedEffect
+                    launch { GlassTouch.touches.collect { glassLod.value = false } }
+                    // Seeded with one event so the two seconds start when the
+                    // player opens, not at the first touch.
+                    merge(flowOf(Unit), GlassTouch.touches)
+                        .debounce(GLASS_LOD_IDLE_MS)
+                        .collect { glassLod.value = true }
+                }
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides (glassOn && !glassCovered),
-                    LocalGlassCovered provides glassCovered,
+                    LocalLiquidGlassEnabled provides glassOn,
+                    LocalGlassLod provides glassLod.value,
                     LocalGlassReveal provides { glassReveal.value },
                     LocalAppBackdrop provides appBackdrop,
                     com.music.bitchord.ui.perf.LocalDetailLevel provides detailLevel,
@@ -554,7 +578,22 @@ class MainActivity : AppCompatActivity() {
                 // longer exists and a page squeezed to a sliver to pay for it.
                 // A measured constraint cannot be stale — it is the very width
                 // the split is about to be laid out in.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        // Every finger in the app, seen before anything consumes
+                        // it: the glass LOD goes off while a hand is on the
+                        // screen and starts its two seconds again when the hand
+                        // lifts. Not consumed here, only watched.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    GlassTouch.note()
+                                }
+                            }
+                        },
+                ) {
                     BitChordApp(
                         darkTheme = darkTheme,
                         windowWidth = maxWidth,

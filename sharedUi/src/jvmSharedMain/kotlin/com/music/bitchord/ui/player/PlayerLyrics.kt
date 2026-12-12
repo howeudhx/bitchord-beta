@@ -1918,6 +1918,20 @@ internal fun LyricsPanel(
     // as the panel leaves it rather than when its last word ends, so the dim,
     // the blur and the movement are one gesture.
     val focusLine = if (leadLine >= 0) leadLine else scrollLine
+    // Lyrics whose last syllable has gone by. The row holding the scroll anchor
+    // stays the anchor until the next line arrives — that is what keeps the wall
+    // from collapsing in the silence between two lines — but it has stopped
+    // being sung, so it comes back to its resting size at once rather than
+    // waiting out the gap.
+    val finishedRows by remember(lines, isSynced) {
+        derivedStateOf {
+            if (!isSynced) emptySet<Int>()
+            else lines.indices.filterTo(HashSet()) { index ->
+                val line = lines[index]
+                line.hasKnownEnd && clock.longValue >= line.endMs
+            }
+        }
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -2198,7 +2212,8 @@ internal fun LyricsPanel(
             // panel moves a run-up ahead of the singing (SCROLL_LEAD_*, at most
             // 500 ms), so this leads the vocal by no more than that and only
             // while the line before it is silent.
-            val announced = isActive || (isSynced && !browsing && !line.isGap && index == leadLine)
+            val announced = index !in finishedRows &&
+                (isActive || (isSynced && !browsing && !line.isGap && index == leadLine))
             // Symmetric either side of the playing line, and shallow: the two
             // rows around it stay readable so you can follow back over what was
             // just sung as well as ahead, and everything past that recedes to
