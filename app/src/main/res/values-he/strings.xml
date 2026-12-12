@@ -1734,4 +1734,19 @@
     <string name="service_terms_section">סעיף %1$s</string>
     <string name="service_terms_title">תנאי שירות והודעת פרטיות</string>
     <string name="service_terms_version">גרסה %1$s</string>
+    <string name="update_badge_stable">יציבה</string>
+    <string name="update_badge_beta">בטא</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">עדכון חובה</string>
+    <string name="update_required_body">התקן עדכון זה כדי להמשיך להשתמש באפליקציה.</string>
+    <string name="update_downloading">מוריד את %1$s</string>
+    <string name="update_verifying">בודק את ההורדה…</string>
+    <string name="update_cancel_download">עצור</string>
+    <string name="update_ready_title">מוכן להתקנה</string>
+    <string name="update_not_installed">ההתקנה לא הושלמה. הקש על „התקנה עכשיו” כדי להמשיך.</string>
+    <string name="update_install_hint">אפשר התקנות מהאפליקציה הזו ואז הקש שוב על „התקנה עכשיו”.</string>
+    <string name="update_corrupt">הקובץ שהורד פגום. הורד אותו שוב.</string>
+    <string name="update_background_note">ממשיך להוריד בזמן שאתה מאזין</string>
+    <string name="update_channel_name">עדכוני אפליקציה</string>
+    <string name="update_channel_description">הורדה והתקנה של גרסה חדשה</string>
 </resources>

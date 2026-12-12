@@ -180,6 +180,7 @@ import com.music.bitchord.ui.screens.CertificateExpiryGate
 import com.music.bitchord.ui.screens.ServiceTermsGate
 import com.music.bitchord.ui.screens.CertificateFrameTax
 import com.music.bitchord.ui.screens.CertificateAccessGate
+import com.music.bitchord.ui.screens.UpdateGate
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -559,6 +560,11 @@ class MainActivity : AppCompatActivity() {
                 // there is none left that the API knows, nothing in the app can
                 // be used and this is the only screen with a way back.
                 CertificateAccessGate()
+                // The update, over the app but under the terms: a new install
+                // accepts the notice first, and every later release arrives on
+                // its own screen — downloaded, checked and installed from here
+                // rather than from a browser.
+                UpdateGate()
                 // The first thing a new install sees, over everything else:
                 // the terms and privacy notice, accepted before the app is
                 // usable. Versioned, so a rewritten document asks again.

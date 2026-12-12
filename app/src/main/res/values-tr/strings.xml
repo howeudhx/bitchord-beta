@@ -1681,4 +1681,19 @@
     <string name="service_terms_section">Bölüm %1$s</string>
     <string name="service_terms_title">Hizmet koşulları ve gizlilik bildirimi</string>
     <string name="service_terms_version">Sürüm %1$s</string>
+    <string name="update_badge_stable">Kararlı</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Gecelik</string>
+    <string name="update_required">Zorunlu güncelleme</string>
+    <string name="update_required_body">Uygulamayı kullanmaya devam etmek için bu güncellemeyi yükleyin.</string>
+    <string name="update_downloading">%1$s indiriliyor</string>
+    <string name="update_verifying">İndirme denetleniyor…</string>
+    <string name="update_cancel_download">Durdur</string>
+    <string name="update_ready_title">Yüklemeye hazır</string>
+    <string name="update_not_installed">Yükleme tamamlanmadı. Devam etmek için “Şimdi Yükle”ye dokunun.</string>
+    <string name="update_install_hint">Bu uygulamadan yüklemeye izin verin, ardından “Şimdi Yükle”ye tekrar dokunun.</string>
+    <string name="update_corrupt">İndirilen dosya bozuk. Yeniden indirin.</string>
+    <string name="update_background_note">Dinlerken indirmeye devam eder</string>
+    <string name="update_channel_name">Uygulama güncellemeleri</string>
+    <string name="update_channel_description">Yeni sürümü indirir ve yükler</string>
 </resources>

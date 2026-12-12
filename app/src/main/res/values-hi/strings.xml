@@ -1724,4 +1724,19 @@
     <string name="service_terms_section">भाग %1$s</string>
     <string name="service_terms_title">सेवा की शर्तें और गोपनीयता सूचना</string>
     <string name="service_terms_version">संस्करण %1$s</string>
+    <string name="update_badge_stable">स्थिर</string>
+    <string name="update_badge_beta">बीटा</string>
+    <string name="update_badge_nightly">नाइटली</string>
+    <string name="update_required">आवश्यक अपडेट</string>
+    <string name="update_required_body">ऐप का उपयोग जारी रखने के लिए यह अपडेट इंस्टॉल करें।</string>
+    <string name="update_downloading">%1$s डाउनलोड हो रहा है</string>
+    <string name="update_verifying">डाउनलोड की जाँच हो रही है…</string>
+    <string name="update_cancel_download">रोकें</string>
+    <string name="update_ready_title">इंस्टॉल के लिए तैयार</string>
+    <string name="update_not_installed">इंस्टॉल पूरा नहीं हुआ। जारी रखने के लिए “अभी इंस्टॉल करें” दबाएँ।</string>
+    <string name="update_install_hint">इस ऐप से इंस्टॉल की अनुमति दें, फिर “अभी इंस्टॉल करें” दोबारा दबाएँ।</string>
+    <string name="update_corrupt">डाउनलोड की गई फ़ाइल खराब है। इसे फिर से डाउनलोड करें।</string>
+    <string name="update_background_note">सुनते समय डाउनलोड जारी रहता है</string>
+    <string name="update_channel_name">ऐप अपडेट</string>
+    <string name="update_channel_description">नया संस्करण डाउनलोड और इंस्टॉल करना</string>
 </resources>

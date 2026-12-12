@@ -1724,4 +1724,19 @@
     <string name="service_terms_section">Abschnitt %1$s</string>
     <string name="service_terms_title">Nutzungsbedingungen und Datenschutzhinweis</string>
     <string name="service_terms_version">Version %1$s</string>
+    <string name="update_badge_stable">Stabil</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">Erforderliches Update</string>
+    <string name="update_required_body">Installiere dieses Update, um die App weiter zu nutzen.</string>
+    <string name="update_downloading">%1$s wird heruntergeladen</string>
+    <string name="update_verifying">Download wird geprüft…</string>
+    <string name="update_cancel_download">Stoppen</string>
+    <string name="update_ready_title">Bereit zur Installation</string>
+    <string name="update_not_installed">Die Installation wurde nicht abgeschlossen. Tippe auf „Jetzt installieren“, um fortzufahren.</string>
+    <string name="update_install_hint">Erlaube Installationen aus dieser App und tippe erneut auf „Jetzt installieren“.</string>
+    <string name="update_corrupt">Die heruntergeladene Datei ist beschädigt. Lade sie erneut herunter.</string>
+    <string name="update_background_note">Lädt im Hintergrund weiter</string>
+    <string name="update_channel_name">App-Updates</string>
+    <string name="update_channel_description">Eine neue Version herunterladen und installieren</string>
 </resources>

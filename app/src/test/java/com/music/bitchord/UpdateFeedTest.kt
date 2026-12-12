@@ -1,0 +1,133 @@
+package com.music.bitchord
+
+import com.music.bitchord.data.update.ReleaseChannel
+import com.music.bitchord.data.update.UpdateFeed
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UpdateFeedTest {
+
+    private val document = """
+        {
+          "enabled": true,
+          "version": "1.7",
+          "channel": "Stable",
+          "isNightly": false,
+          "forceUpdate": true,
+          "downloadUrl": "https://github.com/howeudhx/bitchord-beta/releases/download/v1.7/Loerka-Music-1.7-arm64-v8a.apk",
+          "title": "Test",
+          "notes": "Test Anagin"
+        }
+    """.trimIndent()
+
+    @Test
+    fun readsEveryFieldOfTheDocument() {
+        val release = UpdateFeed.document(document)?.release
+        assertNotNull(release)
+        release!!
+        assertEquals("1.7", release.version)
+        assertEquals("Stable", release.channel)
+        assertFalse(release.isNightly)
+        assertTrue(release.forceUpdate)
+        assertTrue(release.downloadUrl.endsWith(".apk"))
+        assertEquals("Test", release.title)
+        assertEquals("Test Anagin", release.notes)
+        assertEquals(ReleaseChannel.STABLE, release.releaseChannel)
+    }
+
+    @Test
+    fun disabledSwitchesEveryNoticeOff() {
+        val off = document.replace("\"enabled\": true", "\"enabled\": false")
+        assertNull(UpdateFeed.decide(UpdateFeed.document(off), "1.5.5"))
+    }
+
+    @Test
+    fun offersOnlyAVersionNewerThanTheBuildRunning() {
+        val doc = UpdateFeed.document(document)
+        assertNotNull(UpdateFeed.decide(doc, "1.5.5"))
+        assertNull(UpdateFeed.decide(doc, "1.7"))
+        assertNull(UpdateFeed.decide(doc, "1.8"))
+        assertNull(UpdateFeed.decide(doc, "1.7.1"))
+    }
+
+    @Test
+    fun aBuildAheadOfTheDocumentIsNeverOfferedItsOwnPast() {
+        // The document is a version behind a test build: nothing to install.
+        assertNull(UpdateFeed.decide(UpdateFeed.document(document), "2"))
+    }
+
+    @Test
+    fun theDocumentDecidesForceAndChannel() {
+        val nightly = document
+            .replace("\"channel\": \"Stable\"", "\"channel\": \"nightly\"")
+            .replace("\"forceUpdate\": true", "\"forceUpdate\": false")
+        val release = UpdateFeed.decide(UpdateFeed.document(nightly), "1.5.5")
+        assertNotNull(release)
+        assertFalse(release!!.forceUpdate)
+        assertEquals(ReleaseChannel.NIGHTLY, release.releaseChannel)
+    }
+
+    @Test
+    fun isNightlySaysNightlyWhateverTheChannelStringIs() {
+        val release = UpdateFeed.decide(
+            UpdateFeed.document(document.replace("\"isNightly\": false", "\"isNightly\": true")),
+            "1.5.5",
+        )
+        assertEquals(ReleaseChannel.NIGHTLY, release!!.releaseChannel)
+    }
+
+    @Test
+    fun readsStringsWhereBooleansAndNumbersWereDescribed() {
+        val loose = document
+            .replace("\"enabled\": true", "\"enabled\": \"true\"")
+            .replace("\"version\": \"1.7\"", "\"version\": 2")
+            .replace("\"forceUpdate\": true", "\"forceUpdate\": \"false\"")
+        val parsed = UpdateFeed.document(loose)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.enabled)
+        assertEquals("2", parsed.release?.version)
+        assertFalse(parsed.release!!.forceUpdate)
+    }
+
+    @Test
+    fun unknownKeysAreIgnored() {
+        val extra = document.replace("\"title\": \"Test\",", "\"title\": \"Test\", \"rollout\": 42, \"tags\": [\"a\"],")
+        assertEquals("Test", UpdateFeed.document(extra)?.release?.title)
+    }
+
+    @Test
+    fun aReleaseWithoutADownloadLinkIsNotOffered() {
+        val noLink = document.replace(Regex("\"downloadUrl\": \"[^\"]*\""), "\"downloadUrl\": \"\"")
+        assertNull(UpdateFeed.decide(UpdateFeed.document(noLink), "1.5.5"))
+    }
+
+    @Test
+    fun anUnreadableDocumentIsNoUpdate() {
+        assertNull(UpdateFeed.document("not json at all"))
+        assertNull(UpdateFeed.document(""))
+        assertNull(UpdateFeed.decide(UpdateFeed.document("{}"), "1.5.5"))
+        assertNull(UpdateFeed.decide(null, "1.5.5"))
+    }
+
+    @Test
+    fun notesArriveOneLinePerChange() {
+        val notes = "- Faster library\n• Fixed lyrics\n\n* New cache"
+        assertEquals(listOf("Faster library", "Fixed lyrics", "New cache"), UpdateFeed.noteLines(notes))
+        assertEquals(emptyList<String>(), UpdateFeed.noteLines("   "))
+    }
+
+    @Test
+    fun everyReleaseGetsItsOwnScreen() {
+        val stages = (7..10).map { minor ->
+            val release = UpdateFeed.document(document.replace("\"version\": \"1.7\"", "\"version\": \"1.$minor\""))!!.release!!
+            UpdateFeed.stageOf(release)
+        }
+        assertEquals(4, stages.toSet().size)
+        stages.zipWithNext().forEach { (a, b) -> assertTrue("consecutive releases share stage $a", a != b) }
+        assertEquals(stages.first(), UpdateFeed.stageOf(UpdateFeed.document(document)!!.release!!) )
+    }
+}

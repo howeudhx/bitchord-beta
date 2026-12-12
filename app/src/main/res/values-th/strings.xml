@@ -1708,4 +1708,19 @@
     <string name="font_thai_title">ฟอนต์ไทย</string>
     <string name="font_uploaded_detail">ไฟล์ฟอนต์ที่เพิ่มแล้ว</string>
     <string name="reduce_animation_system_off">ปิดอยู่ในการตั้งค่าการช่วยเหลือพิเศษของ Android</string>
+    <string name="update_badge_stable">เสถียร</string>
+    <string name="update_badge_beta">เบต้า</string>
+    <string name="update_badge_nightly">ไนท์ลี่</string>
+    <string name="update_required">ต้องอัปเดต</string>
+    <string name="update_required_body">ติดตั้งอัปเดตนี้เพื่อใช้แอปต่อ</string>
+    <string name="update_downloading">กำลังดาวน์โหลด %1$s</string>
+    <string name="update_verifying">กำลังตรวจสอบไฟล์…</string>
+    <string name="update_cancel_download">หยุด</string>
+    <string name="update_ready_title">พร้อมติดตั้ง</string>
+    <string name="update_not_installed">การติดตั้งยังไม่เสร็จ แตะ “ติดตั้งตอนนี้” เพื่อทำต่อ</string>
+    <string name="update_install_hint">อนุญาตให้ติดตั้งจากแอปนี้ แล้วแตะ “ติดตั้งตอนนี้” อีกครั้ง</string>
+    <string name="update_corrupt">ไฟล์ที่ดาวน์โหลดเสียหาย ดาวน์โหลดใหม่อีกครั้ง</string>
+    <string name="update_background_note">ดาวน์โหลดต่อได้ระหว่างฟังเพลง</string>
+    <string name="update_channel_name">อัปเดตแอป</string>
+    <string name="update_channel_description">ดาวน์โหลดและติดตั้งเวอร์ชันใหม่</string>
 </resources>

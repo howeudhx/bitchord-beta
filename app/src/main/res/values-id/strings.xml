@@ -1695,4 +1695,19 @@
     <string name="service_terms_section">Bagian %1$s</string>
     <string name="service_terms_title">Ketentuan layanan dan pemberitahuan privasi</string>
     <string name="service_terms_version">Versi %1$s</string>
+    <string name="update_badge_stable">Stabil</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">Pembaruan wajib</string>
+    <string name="update_required_body">Pasang pembaruan ini untuk terus memakai aplikasi.</string>
+    <string name="update_downloading">Mengunduh %1$s</string>
+    <string name="update_verifying">Memeriksa unduhan…</string>
+    <string name="update_cancel_download">Hentikan</string>
+    <string name="update_ready_title">Siap dipasang</string>
+    <string name="update_not_installed">Pemasangan belum selesai. Ketuk “Pasang Sekarang” untuk melanjutkan.</string>
+    <string name="update_install_hint">Izinkan pemasangan dari aplikasi ini, lalu ketuk “Pasang Sekarang” lagi.</string>
+    <string name="update_corrupt">Berkas unduhan rusak. Unduh lagi.</string>
+    <string name="update_background_note">Tetap mengunduh saat kamu mendengarkan</string>
+    <string name="update_channel_name">Pembaruan aplikasi</string>
+    <string name="update_channel_description">Mengunduh dan memasang versi baru</string>
 </resources>

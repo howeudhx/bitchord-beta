@@ -1635,4 +1635,19 @@
     <string name="service_terms_section">Phần %1$s</string>
     <string name="service_terms_title">Điều khoản dịch vụ và thông báo quyền riêng tư</string>
     <string name="service_terms_version">Phiên bản %1$s</string>
+    <string name="update_badge_stable">Ổn định</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">Bản cập nhật bắt buộc</string>
+    <string name="update_required_body">Hãy cài bản cập nhật này để tiếp tục dùng ứng dụng.</string>
+    <string name="update_downloading">Đang tải %1$s</string>
+    <string name="update_verifying">Đang kiểm tra bản tải…</string>
+    <string name="update_cancel_download">Dừng</string>
+    <string name="update_ready_title">Sẵn sàng cài đặt</string>
+    <string name="update_not_installed">Quá trình cài đặt chưa xong. Nhấn “Cài đặt ngay” để tiếp tục.</string>
+    <string name="update_install_hint">Cho phép cài đặt từ ứng dụng này, rồi nhấn lại “Cài đặt ngay”.</string>
+    <string name="update_corrupt">Tệp đã tải bị hỏng. Hãy tải lại.</string>
+    <string name="update_background_note">Tiếp tục tải trong khi bạn nghe nhạc</string>
+    <string name="update_channel_name">Cập nhật ứng dụng</string>
+    <string name="update_channel_description">Tải và cài đặt phiên bản mới</string>
 </resources>

@@ -1776,4 +1776,19 @@
     <string name="service_terms_section">Sekcja %1$s</string>
     <string name="service_terms_title">Warunki usługi i informacja o prywatności</string>
     <string name="service_terms_version">Wersja %1$s</string>
+    <string name="update_badge_stable">Stabilna</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">Wymagana aktualizacja</string>
+    <string name="update_required_body">Zainstaluj tę aktualizację, aby dalej korzystać z aplikacji.</string>
+    <string name="update_downloading">Pobieranie %1$s</string>
+    <string name="update_verifying">Sprawdzanie pobranego pliku…</string>
+    <string name="update_cancel_download">Zatrzymaj</string>
+    <string name="update_ready_title">Gotowe do instalacji</string>
+    <string name="update_not_installed">Instalacja nie została ukończona. Dotknij „Zainstaluj teraz”, aby kontynuować.</string>
+    <string name="update_install_hint">Zezwól na instalowanie z tej aplikacji i dotknij ponownie „Zainstaluj teraz”.</string>
+    <string name="update_corrupt">Pobrany plik jest uszkodzony. Pobierz go ponownie.</string>
+    <string name="update_background_note">Pobiera dalej w tle</string>
+    <string name="update_channel_name">Aktualizacje aplikacji</string>
+    <string name="update_channel_description">Pobieranie i instalowanie nowej wersji</string>
 </resources>

@@ -1768,4 +1768,19 @@
     <string name="service_terms_section">Раздел %1$s</string>
     <string name="service_terms_title">Условия обслуживания и уведомление о конфиденциальности</string>
     <string name="service_terms_version">Версия %1$s</string>
+    <string name="update_badge_stable">Стабильная</string>
+    <string name="update_badge_beta">Бета</string>
+    <string name="update_badge_nightly">Ночная</string>
+    <string name="update_required">Обязательное обновление</string>
+    <string name="update_required_body">Установите это обновление, чтобы продолжить пользоваться приложением.</string>
+    <string name="update_downloading">Загрузка %1$s</string>
+    <string name="update_verifying">Проверка загрузки…</string>
+    <string name="update_cancel_download">Остановить</string>
+    <string name="update_ready_title">Готово к установке</string>
+    <string name="update_not_installed">Установка не завершена. Нажмите «Установить сейчас», чтобы продолжить.</string>
+    <string name="update_install_hint">Разрешите установку из этого приложения и снова нажмите «Установить сейчас».</string>
+    <string name="update_corrupt">Загруженный файл повреждён. Загрузите его снова.</string>
+    <string name="update_background_note">Продолжает загрузку во время прослушивания</string>
+    <string name="update_channel_name">Обновления приложения</string>
+    <string name="update_channel_description">Загрузка и установка новой версии</string>
 </resources>

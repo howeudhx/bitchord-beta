@@ -1730,4 +1730,19 @@
     <string name="service_terms_section">Section %1$s</string>
     <string name="service_terms_title">Conditions d\'utilisation et avis de confidentialité</string>
     <string name="service_terms_version">Version %1$s</string>
+    <string name="update_badge_stable">Stable</string>
+    <string name="update_badge_beta">Bêta</string>
+    <string name="update_badge_nightly">Nightly</string>
+    <string name="update_required">Mise à jour obligatoire</string>
+    <string name="update_required_body">Installez cette mise à jour pour continuer à utiliser l’app.</string>
+    <string name="update_downloading">Téléchargement de %1$s</string>
+    <string name="update_verifying">Vérification du téléchargement…</string>
+    <string name="update_cancel_download">Arrêter</string>
+    <string name="update_ready_title">Prête à installer</string>
+    <string name="update_not_installed">L’installation n’a pas abouti. Touchez « Installer maintenant » pour continuer.</string>
+    <string name="update_install_hint">Autorisez les installations depuis cette app, puis touchez de nouveau « Installer maintenant ».</string>
+    <string name="update_corrupt">Le fichier téléchargé est endommagé. Téléchargez-le à nouveau.</string>
+    <string name="update_background_note">Continue en arrière-plan</string>
+    <string name="update_channel_name">Mises à jour de l’app</string>
+    <string name="update_channel_description">Télécharger et installer une nouvelle version</string>
 </resources>

@@ -1696,4 +1696,19 @@
     <string name="service_terms_section">第 %1$s 条</string>
     <string name="service_terms_title">利用規約とプライバシー通知</string>
     <string name="service_terms_version">バージョン %1$s</string>
+    <string name="update_badge_stable">安定版</string>
+    <string name="update_badge_beta">ベータ</string>
+    <string name="update_badge_nightly">ナイトリー</string>
+    <string name="update_required">必須アップデート</string>
+    <string name="update_required_body">アプリを使い続けるには、このアップデートをインストールしてください。</string>
+    <string name="update_downloading">%1$s をダウンロード中</string>
+    <string name="update_verifying">ダウンロードを確認しています…</string>
+    <string name="update_cancel_download">停止</string>
+    <string name="update_ready_title">インストールの準備完了</string>
+    <string name="update_not_installed">インストールが完了していません。「今すぐインストール」をタップして続行してください。</string>
+    <string name="update_install_hint">このアプリからのインストールを許可し、もう一度「今すぐインストール」をタップしてください。</string>
+    <string name="update_corrupt">ダウンロードしたファイルが壊れています。もう一度ダウンロードしてください。</string>
+    <string name="update_background_note">再生中もダウンロードを続けます</string>
+    <string name="update_channel_name">アプリのアップデート</string>
+    <string name="update_channel_description">新しいバージョンのダウンロードとインストール</string>
 </resources>

@@ -1695,4 +1695,19 @@
     <string name="service_terms_section">第 %1$s 節</string>
     <string name="service_terms_title">服務條款與隱私權聲明</string>
     <string name="service_terms_version">版本 %1$s</string>
+    <string name="update_badge_stable">穩定版</string>
+    <string name="update_badge_beta">測試版</string>
+    <string name="update_badge_nightly">每日建置</string>
+    <string name="update_required">必須更新</string>
+    <string name="update_required_body">安裝此更新後才能繼續使用應用程式。</string>
+    <string name="update_downloading">正在下載 %1$s</string>
+    <string name="update_verifying">正在檢查下載…</string>
+    <string name="update_cancel_download">停止</string>
+    <string name="update_ready_title">可以安裝</string>
+    <string name="update_not_installed">安裝未完成。點按「立即安裝」以繼續。</string>
+    <string name="update_install_hint">允許從此應用程式安裝，然後再次點按「立即安裝」。</string>
+    <string name="update_corrupt">下載的檔案已損壞，請重新下載。</string>
+    <string name="update_background_note">收聽時繼續下載</string>
+    <string name="update_channel_name">應用程式更新</string>
+    <string name="update_channel_description">下載並安裝新版本</string>
 </resources>

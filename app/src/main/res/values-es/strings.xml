@@ -1701,4 +1701,19 @@
     <string name="service_terms_section">Sección %1$s</string>
     <string name="service_terms_title">Términos del servicio y aviso de privacidad</string>
     <string name="service_terms_version">Versión %1$s</string>
+    <string name="update_badge_stable">Estable</string>
+    <string name="update_badge_beta">Beta</string>
+    <string name="update_badge_nightly">Nocturna</string>
+    <string name="update_required">Actualización obligatoria</string>
+    <string name="update_required_body">Instala esta actualización para seguir usando la app.</string>
+    <string name="update_downloading">Descargando %1$s</string>
+    <string name="update_verifying">Comprobando la descarga…</string>
+    <string name="update_cancel_download">Detener</string>
+    <string name="update_ready_title">Lista para instalar</string>
+    <string name="update_not_installed">La instalación no terminó. Toca «Instalar ahora» para continuar.</string>
+    <string name="update_install_hint">Permite instalar desde esta app y vuelve a tocar «Instalar ahora».</string>
+    <string name="update_corrupt">El archivo descargado está dañado. Descárgalo de nuevo.</string>
+    <string name="update_background_note">Sigue descargando mientras escuchas</string>
+    <string name="update_channel_name">Actualizaciones de la app</string>
+    <string name="update_channel_description">Descargar e instalar una versión nueva</string>
 </resources>
